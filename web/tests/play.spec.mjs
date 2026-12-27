@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
+const press = (target) =>
+  process.env.CINES_TOUCH === "1" ? target.tap() : target.click();
 const square = (page, s) =>
   page.getByRole("button", { name: new RegExp("^" + s + ",") });
 const click = (page, label) =>
-  page.getByRole("button", { name: label, exact: true }).click();
+  press(page.getByRole("button", { name: label, exact: true }));
 async function move(page, uci) {
-  await square(page, uci.slice(0, 2)).click();
-  await square(page, uci.slice(2, 4)).click();
+  await press(square(page, uci.slice(0, 2)));
+  await press(square(page, uci.slice(2, 4)));
 }
 async function load(page, w = 390, h = 844) {
   await page.setViewportSize({ width: w, height: h });
@@ -73,11 +75,8 @@ test("promotion, underpromotion and game over", async ({ page }) => {
     await move(page, m);
   await click(page, "Knight");
   await expect(square(page, "a8")).toHaveAccessibleName(/White knight/);
-  await page.locator("#new").click();
-  await page
-    .locator("dialog")
-    .getByRole("button", { name: "New game" })
-    .click();
+  await press(page.locator("#new"));
+  await press(page.locator("dialog").getByRole("button", { name: "New game" }));
   for (const m of ["f2f3", "e7e5", "g2g4", "d8h4"]) await move(page, m);
   await expect(page.locator("#status")).toHaveText("Black wins");
   await expect(page.locator("#details")).toHaveText("Checkmate");
@@ -109,7 +108,7 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   });
   await click(a, "Share invitation");
   const invite = await a.locator("textarea").inputValue();
-  await a.locator("#close").click();
+  await press(a.locator("#close"));
   await click(b, "Play online");
   await click(b, "Join with invitation");
   await b.locator("textarea").fill(invite);

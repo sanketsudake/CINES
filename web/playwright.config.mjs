@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+const touch = process.env.CINES_TOUCH === "1";
 const live = process.env.CINES_LIVE === "1";
 export default defineConfig({
   testDir: "./tests",
@@ -6,7 +7,9 @@ export default defineConfig({
   timeout: live ? 45000 : 20000,
   use: {
     baseURL: live ? "https://playcines.ssudake.com" : "http://127.0.0.1:8787",
-    browserName: "chromium",
+    browserName: touch ? "webkit" : "chromium",
+    isMobile: touch,
+    hasTouch: touch,
   },
   testIgnore: live ? ["**/service.spec.mjs"] : [],
   webServer: live

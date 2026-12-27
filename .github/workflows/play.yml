@@ -46,8 +46,10 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run build
-      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npx playwright install --with-deps chromium webkit --only-shell
       - run: npm test
+      - run: npx playwright test --browser=webkit tests/play.spec.mjs
+      - run: CINES_TOUCH=1 npx playwright test tests/play.spec.mjs
       - run: npx wrangler deploy --dry-run
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

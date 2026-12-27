@@ -1,3 +1,4 @@
+import { rulesUrl } from "./assets";
 import { Board, piece } from "./board";
 import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
@@ -635,13 +636,16 @@ function render() {
     search.request(local, opponent.level, localMove, render);
 }
 async function main() {
+  // The recovery link bypasses pre-versioned caches. Keep reloads on the offline start URL.
+  if (location.search === "?update" && !location.hash)
+    history.replaceState(history.state, "", "/");
   let incoming = takeInvitation();
   window.addEventListener("hashchange", () => {
     const card = takeInvitation();
     if (board) openInvitation(card);
     else incoming = card;
   });
-  const bytes = await fetch("/rules.wasm").then((r) => r.arrayBuffer());
+  const bytes = await fetch(rulesUrl).then((r) => r.arrayBuffer());
   rules = new Rules(await WebAssembly.compile(bytes));
   try {
     const data = JSON.parse(localStorage.getItem(saved) ?? "[]");

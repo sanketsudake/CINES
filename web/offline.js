@@ -1,32 +1,62 @@
-// Keep the previous version active while a game is open.
+// Install a complete release before switching. Never navigate an open game:
+// a private seat exists only in the tab that claimed it.
 self.addEventListener("install", (event) =>
-  event.waitUntil(caches.open(version).then((cache) => cache.addAll(files))),
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(version);
+      await cache.addAll(
+        files.map((url) => new Request(url, { cache: "reload" })),
+      );
+      await self.skipWaiting();
+    })(),
+  ),
 );
 self.addEventListener("activate", (event) =>
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys())
-        if (key.startsWith("cines-") && key !== version)
-          await caches.delete(key);
+      // Keep one previous release for a tab starting its computer worker offline.
+      const older = (await caches.keys()).filter(
+        (key) => key.startsWith("cines-") && key !== version,
+      );
+      for (const key of older.slice(0, -1)) await caches.delete(key);
       await self.clients.claim();
     })(),
   ),
 );
+
+async function board(request) {
+  // Check the small entry page on navigation. Its version selects all code
+  // and styles, even if this worker still belongs to an earlier release.
+  try {
+    const response = await fetch(request, {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(2500),
+    });
+    if (response.ok) return response;
+  } catch {
+    // Offline or slow connection. Use the last complete installation.
+  }
+  return (await caches.match("/", { cacheName: version })) || Response.error();
+}
+
 self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-  if (
-    event.request.method !== "GET" ||
-    url.origin !== self.location.origin ||
-    url.search ||
-    !files.includes(url.pathname)
-  )
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  const path = url.pathname + url.search;
+  if (request.mode === "navigate" && (path === "/" || path === "/?update")) {
+    event.respondWith(board(request));
     return;
-  event.respondWith(
-    caches
-      .open(version)
-      .then(
-        async (cache) =>
-          (await cache.match(event.request)) || fetch(event.request),
-      ),
-  );
+  }
+  if (files.includes(path)) {
+    event.respondWith(
+      caches
+        .match(request, { cacheName: version })
+        .then((hit) => hit || fetch(request)),
+    );
+  } else if (/^\/(computer\.js|rules\.wasm)(\?v=[0-9a-f]{16})?$/.test(path)) {
+    event.respondWith(
+      caches.match(request).then((hit) => hit || fetch(request)),
+    );
+  }
 });

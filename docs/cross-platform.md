@@ -11,6 +11,18 @@ This is a test deployment.
 Stable desktop builds still play offline.
 The [design decisions](2.x-decisions.md) and [desktop release checks](../verification/multiplayer/release-plan.md) explain the scope.
 
+## Update a cached board
+
+If you see **Share invitation** with a long code, open the [latest board](https://playcines.ssudake.com/?update) in a new tab.
+Keep a game in progress in its original tab.
+Refreshing that tab would lose its private seat.
+In the new tab, choose **Invite a friend** and **Create room**.
+Use **Copy link** or **Share link**.
+
+The browser checks the start page on each new visit.
+When the site is slow or offline, it falls back to the last installed board.
+An update never reloads an open game.
+
 ## Start a game
 
 Make the first move for two players on this device.
@@ -18,7 +30,9 @@ For a solo game, choose **Play computer**.
 Select White or Black and one of four levels.
 The default is White at Casual level.
 Choose **Start game**.
-The opponent runs on the device and works offline.
+The web opponent uses the desktop built-in C++ engine compiled to WebAssembly.
+It runs in a background worker on the device and works offline.
+Stockfish is an optional desktop engine.
 **Undo** takes back your last move and the computer reply together.
 
 ## Play with a friend online

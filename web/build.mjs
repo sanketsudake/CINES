@@ -47,13 +47,17 @@ const files = readdirSync("dist", { recursive: true, withFileTypes: true })
 const hash = createHash("sha256");
 for (const name of files) hash.update(name).update(readFileSync("dist" + name));
 const worker = readFileSync("offline.js", "utf8");
-hash.update(worker).update(readFileSync("dist/index.html"));
+const html = readFileSync("dist/index.html", "utf8");
+const revision = hash.update(worker).update(html).digest("hex").slice(0, 16);
+const versioned = (path) =>
+  /\.(js|css|wasm)$/.test(path) ? path + "?v=" + revision : path;
+writeFileSync("dist/index.html", html.replace(/\/play\.(js|css)/g, versioned));
 writeFileSync(
   "dist/sw.js",
   'const version="cines-' +
-    hash.digest("hex").slice(0, 16) +
+    revision +
     '",files=' +
-    JSON.stringify(["/", ...files]) +
+    JSON.stringify(["/", ...files.map(versioned)]) +
     ";\n" +
     worker,
 );

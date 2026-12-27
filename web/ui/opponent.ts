@@ -1,3 +1,4 @@
+import { computerUrl } from "./assets";
 export const levels = ["Beginner", "Casual", "Intermediate", "Advanced"];
 export type Opponent = { humanWhite: boolean; level: number };
 
@@ -37,7 +38,7 @@ export class Search {
       render();
     };
     try {
-      const worker = (this.worker ??= new Worker("/computer.js", {
+      const worker = (this.worker ??= new Worker(computerUrl, {
         type: "module",
       }));
       this.timer = window.setTimeout(fail, 15000);

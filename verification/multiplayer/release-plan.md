@@ -82,13 +82,39 @@ Use the [contract and acceptance checks](protocol.md#9-resource-limits-and-relea
 Record the commit, platform, Qt and TLS backend, sanitized evidence and test result for each row.
 A failed safety check blocks progression.
 
-| Stage | Evidence required to exit |
-| --- | --- |
-| Development | Reproduce the [bounded checks](summary.md), 42 negative controls, two fresh [implementation replays](spec/instrumentation-spec.md), native tests and offline regressions. Require a green CI run. |
-| LAN alpha | Complete real games between two different devices on Windows, macOS and Linux. Test both colours, keyboard and promotion, castling, en passant, wrong address and changed certificate, stolen invite cancellation, interface changes, reconnect and normal host shutdown. Check offline traffic and PGN round trips. |
-| Private beta | Test separate desktops against an isolated self-hosted server and a managed staging endpoint. Verify real DNS, chain renewal, first-frame limits, origin and redirect rejection, overload, slow clients, clock drift, suspend and lost replies. Exercise process failure before commit and before reply, full storage and corrupt records. Collect separate storage and receiver traces. |
-| Release candidate | Fix each discrepancy and retain a regression. Check every installer on a clean machine with WebSockets, SQLite, TLS backend, OpenSSL and licence files included. Test upgrade, rollback, accessibility and local archive compatibility. Publish service ownership, retention, incident response and support information before public access. |
-| Stable v2.0.0 | Require review of the candidate evidence, platform checks and service readiness. Enable only the approved features in packaging. Tag the verified commit, publish signed packages and checksums, then verify clean downloads and distribution metadata. |
+### Development
+
+Reproduce the [bounded checks](summary.md), 42 negative controls, two fresh [implementation replays](spec/instrumentation-spec.md), native tests and offline regressions.
+Require a green CI run.
+
+### LAN alpha
+
+Complete real games between two different devices on Windows, macOS and Linux.
+Test both colours, keyboard and promotion, castling, en passant, wrong address and changed certificate, stolen invite cancellation, interface changes, reconnect and normal host shutdown.
+Check offline traffic and PGN round trips.
+
+### Private beta
+
+Test separate desktops against an isolated self-hosted server and a managed staging endpoint.
+Verify real DNS, chain renewal, first-frame limits, origin and redirect rejection, overload, slow clients, clock drift, suspend and lost replies.
+Exercise process failure before commit and before reply, full storage and corrupt records.
+Collect separate storage and receiver traces.
+Measure SQLite commit latency under load and block timed games when the authority exceeds the tested budget.
+
+### Release candidate
+
+Fix each discrepancy and retain a regression.
+Check every installer on a clean machine with WebSockets, SQLite, TLS backend, OpenSSL and licence files included.
+Test upgrade, rollback, accessibility and local archive compatibility.
+Publish service ownership, retention, incident response and support information before public access.
+
+### Stable v2.0.0
+
+Require review of the candidate evidence, platform checks and service readiness.
+Enable only the approved features in packaging.
+Tag the verified commit, publish signed packages and checksums, then verify clean downloads and distribution metadata.
+
+## Known limitations
 
 The [loopback results](summary.md#native-tests-and-replay) cover one machine.
 The local development linker warned that OpenSSL targets macOS 14.0 and Qt targets 14.4.

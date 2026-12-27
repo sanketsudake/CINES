@@ -6,14 +6,38 @@ That original checkout predates the network components below.
 
 ## Existing boundaries
 
-| Local entry point | Required network behavior |
-| --- | --- |
-| `src/app/BoardView.cpp:202,276,356`, `GameController.cpp:159–214`, `MainWindow.cpp:580–590` | Convert click, drag, keyboard and promotion choices to one intent before local mutation. Invalidate any pending promotion or draw prompt when the room, game, generation or revision changes. |
-| `src/core/src/Move.cpp:20–53`, `Game.cpp:51–79,98–105,157–174` | Check the canonical UCI form, active phase and current tip before playing on a candidate copy. Preserve full repetition history. A local move at a rewound ply can truncate later moves. |
-| `src/core/src/Rules.cpp:162–171,256–275`, `src/app/MatchClock.cpp:14–47`, `GameController.cpp:216–232,268–295,369–400` | Reuse the rules for timeout and outcome. Replace the desktop timer, automatic engine move, local increment and game-over callbacks with authority decisions. |
-| `src/app/GameController.hpp:54–55,80`, `MainWindow.cpp:313–395,532–556,599–612`, `ReviewPanel.cpp:42–69`, `Engine.cpp:238–270` | The current live clock guard is insufficient for untimed sessions. Disable all editing and assistance entry points in network mode. Cancel in-flight analysis and ignore stale replies. |
-| `src/app/MainWindow.cpp:73–74,225–233,559–577`, `GameArchive.cpp:91–125,145–203` | Local autosave runs after the view changes and keeps a bounded archive. Use a separate durable writer before publishing a network decision. Restore an offline review copy only after a verified final state. |
-| `src/app/GameController.cpp:470–507`, `src/core/src/Pgn.cpp:54–74` | Generate safe PGN locally from accepted moves and the authority result. Do not pass network metadata into PGN tag values. |
+- `src/app/BoardView.cpp:202,276,356`, `GameController.cpp:159–214`, `MainWindow.cpp:580–590`
+
+  Convert click, drag, keyboard and promotion choices to one intent before local mutation.
+  Invalidate any pending promotion or draw prompt when the room, game, generation or revision changes.
+
+- `src/core/src/Move.cpp:20–53`, `Game.cpp:51–79,98–105,157–174`
+
+  Check the canonical UCI form, active phase and current tip before playing on a candidate copy.
+  Preserve full repetition history.
+  A local move at a rewound ply can truncate later moves.
+
+- `src/core/src/Rules.cpp:162–171,256–275`, `src/app/MatchClock.cpp:14–47`, `GameController.cpp:216–232,268–295,369–400`
+
+  Reuse the rules for timeout and outcome.
+  Replace the desktop timer, automatic engine move, local increment and game-over callbacks with authority decisions.
+
+- `src/app/GameController.hpp:54–55,80`, `MainWindow.cpp:313–395,532–556,599–612`, `ReviewPanel.cpp:42–69`, `Engine.cpp:238–270`
+
+  The current live clock guard is insufficient for untimed sessions.
+  Disable all editing and assistance entry points in network mode.
+  Cancel in-flight analysis and ignore stale replies.
+
+- `src/app/MainWindow.cpp:73–74,225–233,559–577`, `GameArchive.cpp:91–125,145–203`
+
+  Local autosave runs after the view changes and keeps a bounded archive.
+  Use a separate durable writer before publishing a network decision.
+  Restore an offline review copy only after a verified final state.
+
+- `src/app/GameController.cpp:470–507`, `src/core/src/Pgn.cpp:54–74`
+
+  Generate safe PGN locally from accepted moves and the authority result.
+  Do not pass network metadata into PGN tag values.
 
 ## Implemented observations
 
@@ -21,7 +45,7 @@ That original checkout predates the network components below.
 | --- | --- | --- |
 | Admission, authorization and fencing | `src/net/Room.cpp` and `Storage.cpp` | `Authority.RecordCompetingClaimsAndDelayedClose` inspects the durable record and current socket bindings after each direct room call. |
 | TLS and client delivery | `src/net/Pairing.cpp`, `Server.cpp`, `Client.cpp` and `Wire.cpp` | `Loopback.RecordAgreedGame` waits for the same committed snapshot on both clients and a cleared pending command before the next request. |
-| Input and export | `src/app/NetworkDialog.cpp`, `GameController.cpp` and `src/net/Client.cpp` | Only verified state reaches the board. PGN uses the verified game and the final result. |
+| Input and export | `src/app/NetworkDialog.cpp`, `GameController.cpp` and `src/net/Client.cpp` | The board and exported PGN use verified state, including the final result. |
 
 For the loopback case, the test checks consecutive room serials and the active seat on a single connection per player.
 The second approval and start share one transaction.
@@ -73,9 +97,12 @@ Connection generations start at zero.
 | Approval on the assigned seat | `Confirm(actor, generation, matches)` with assignment comparison |
 | Both approvals start play | `Start` |
 | Binding drops or changes | `Detach(actor, generation)`, `Resume(actor, valid)` |
-| Durable player decision or rejected intent | `Commit(actor, generation, room, base, op)`. Use 1 for this room and 2 for a foreign room. Operations are `move`, `offer`, `finish` for a terminal board, `resign`, `accept` or `illegal`. |
+| Durable player decision or rejected intent | `Commit(actor, generation, room, base, op)` |
 | Clock becomes due, flag commits, or interrupted game ends | `Deadline`, `Flag` or `Abort` |
 | One client accepts or ignores a committed prefix | `Deliver(version)` after dispatch to the UI |
+
+For `Commit`, use 1 for this room and 2 for a foreign room.
+Operations are `move`, `offer`, `finish` for a terminal board, `resign`, `accept` or `illegal`.
 
 Derive proof, assignment and legality facts from controlled test inputs and independent checks.
 Do not infer them from the observed success flag.

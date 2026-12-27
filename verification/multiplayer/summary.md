@@ -103,12 +103,15 @@ The nine existing local samples and 16 session regressions also passed independe
 
 ### Local verification run
 
-The macOS development run passed 329 tests with multiplayer and 310 with the default configuration.
+The macOS development run passed 332 tests with multiplayer and 310 with the default configuration.
 Both passed the 16 existing session regressions.
 A late change to raw TLS socket tracking caused three segmentation faults during teardown.
 The server now uses guarded Qt pointers that become null when the transport is destroyed.
-Each of the five transport tests then passed five consecutive runs.
-All 17 multiplayer tests passed in a separate headless debug build with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
+Each of the six transport tests then passed five consecutive runs.
+Review also found an idle move that could cross the 24-hour cutoff during validation and a duplicate snapshot that refreshed the board.
+The new regression tests now verify that the authority settles expiry before writing and that duplicate state leaves the board controls alone.
+The UI test checks that opening a room cancels the offline hint and hides the review controls.
+All 19 multiplayer tests passed in a separate headless debug build with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
 The [release plan](release-plan.md) records the deployment target warning from those local dependencies.
 
 ## Boundaries

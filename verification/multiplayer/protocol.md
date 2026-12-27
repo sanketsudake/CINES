@@ -291,12 +291,12 @@ All array entries have the stated primitive type.
 
 | Fields | Contract |
 | --- | --- |
-| `room game parent assignment` | IDs. Use an empty parent on the first game and the prior game ID on a rematch. Assignment is empty only before claim or after closing an unassigned lobby. |
-| `serial phase` | Monotone room transaction number and one of `waiting live final closed`. Closed denotes a cancelled waiting game. |
+| `room game parent assignment` | Room, game, previous game and seat assignment IDs |
+| `serial phase` | Increasing room transaction number and phase (`waiting`, `live`, `final` or `closed` for a cancelled lobby) |
 | `white initialMs incrementMs` | Immutable colour assignment and settings for this game |
-| `ready votes` | Arrays of distinct seat names, each from `creator guest`. Show approvals only while waiting and rematch votes only after a completed result. |
+| `ready votes` | Distinct seat names (`creator` or `guest`) for lobby approvals and rematch votes |
 | `rev moves offers` | Decision count, ordered UCI strings and strictly increasing one-based ply numbers of offers |
-| `whiteMs blackMs` | Committed balances. A side cannot gain more than its increment times its own move count. |
+| `whiteMs blackMs` | Committed balances in milliseconds |
 | `result reason` | PGN result and one reason from the table below |
 
 | Phase or decision | Reason | Result | Revision |
@@ -308,6 +308,11 @@ All array entries have the stated primitive type.
 | Agreed draw | `accepted` | `1/2-1/2` | Plies + 1 |
 | Timeout | `flag` | Opponent wins or `1/2-1/2` from the rules | Plies + 1 |
 | Interrupted game | `aborted` | `*` | Plies + 1 |
+
+Use an empty parent on the first game and the prior game ID on a rematch.
+Assignment is empty only before claim or after closing an unassigned lobby.
+Show approvals only while waiting and rematch votes only after a completed result.
+A side cannot gain more than its increment times its own move count.
 
 The winning result is `1-0` for White and `0-1` for Black.
 A lobby change, resume or rematch vote can advance `serial` without changing the board revision.
@@ -389,7 +394,7 @@ Follow the [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsh
 | LAN pairing | Two real desktops, wrong host and changed certificate rejected before disclosure, no implicit discovery, no traffic in local modes |
 | Room permissions | Parallel valid claims, late claim before cleanup, unexpected guest, stale ready, unauthorized seat, disconnect and replacement during a queued move |
 | Rules and UI | Both colours, castling, en passant, promotion, mate, draws, timeout with insufficient material, resignation, PGN round trip, locked untimed controls and stale callbacks |
-| Durability | Kill the authority before write, after write before reply and after reply. Verify exactly one decision, increment and result across retry, full disk and restart. |
+| Durability | Check for duplicate effects on retry, full disk and restart by stopping the authority before writing, between write and reply, and after replying. |
 | Private internet | Official and explicitly selected self-hosted endpoint, certificate validation, bounded upgrade and first frame, malformed input, slow peers, quota tests and secret inspection |
 | Reconnect | Windows, macOS and Linux with packet loss, duplicate callbacks, lost resume reply, suspend, late timers, rematch isolation and an agreed clock latency budget |
 | Specular | [Record and replay real sanitized traces](spec/instrumentation-spec.md), check model coverage, reproduce discrepancies and retain regression tests |

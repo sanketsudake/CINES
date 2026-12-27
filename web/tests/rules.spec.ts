@@ -11,10 +11,15 @@ test("the packaged engine handles en passant, castling, repetition and a new gam
   const rules = engine();
   expect(rules.load(["e2e4", "a7a6", "e4e5", "d7d5", "e5d6"])).toBe(true);
   expect(rules.san.at(-1)).toBe("exd6");
+  expect(rules.capturedBy(true)).toBe("p"); // en passant
+  expect(rules.capturedBy(false)).toBe("");
+  expect(rules.materialBalance).toBe(1);
   expect(
     rules.load(["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "e1g1"]),
   ).toBe(true);
   expect(rules.san.at(-1)).toBe("O-O");
+  expect(rules.capturedBy(true)).toBe("");
+  expect(rules.materialBalance).toBe(0);
   const cycle = ["g1f3", "g8f6", "f3g1", "f6g8"];
   expect(rules.load([...cycle, ...cycle])).toBe(true);
   expect(rules.result).toBe("1/2-1/2");

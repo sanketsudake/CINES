@@ -4,13 +4,12 @@
 #include "NewGameDialog.hpp"
 #include "PieceRenderer.hpp"
 
-#include "chess/Rules.hpp"
+#include "chess/Captures.hpp"
 
 #include <QPainter>
 #include <QSvgRenderer>
 
 #include <algorithm>
-#include <array>
 
 namespace cines {
 namespace {
@@ -19,40 +18,6 @@ constexpr int kIconSize = 20;
 constexpr int kIconOverlap = 6;
 constexpr int kTrayHeight = 58;
 constexpr int kLeadGap = 8;
-
-// The values everybody uses. The king has none: it is never captured, so its
-// value would never be added to anything.
-constexpr int valueOf(chess::PieceType type)
-{
-    switch (type) {
-    case chess::PieceType::Pawn:
-        return 1;
-    case chess::PieceType::Knight:
-    case chess::PieceType::Bishop:
-        return 3;
-    case chess::PieceType::Rook:
-        return 5;
-    case chess::PieceType::Queen:
-        return 9;
-    case chess::PieceType::King:
-    case chess::PieceType::None:
-        break;
-    }
-    return 0;
-}
-
-// Heaviest first, which is how a player would read a list of captures.
-constexpr std::array<chess::PieceType, 5> kByDescendingValue{chess::PieceType::Queen, chess::PieceType::Rook,
-    chess::PieceType::Bishop, chess::PieceType::Knight, chess::PieceType::Pawn};
-
-int valueOf(const chess::Material& material)
-{
-    int total = 0;
-    for (const chess::PieceType type : kByDescendingValue) {
-        total += material.of(type) * valueOf(type);
-    }
-    return total;
-}
 
 } // namespace
 
@@ -79,27 +44,10 @@ int CapturedTray::materialLead() const
 
 void CapturedTray::recalculate()
 {
-    captured_.clear();
-
-    const chess::Color victim = chess::opposite(side_);
-
-    chess::Material taken;
-    for (std::size_t ply = 0; ply < controller_.currentPly(); ++ply) {
-        const auto piece = controller_.history()[ply].captured;
-        if (!piece.isEmpty() && piece.color == victim)
-            ++taken.counts[static_cast<std::size_t>(piece.type)];
-    }
-    const chess::Material remains = chess::countMaterial(controller_.position().board, victim);
-    const chess::Material mine = chess::countMaterial(controller_.position().board, side_);
-
-    for (const chess::PieceType type : kByDescendingValue) {
-        const int lost = taken.of(type);
-        for (int i = 0; i < lost; ++i) {
-            captured_.append(type);
-        }
-    }
-
-    lead_ = std::max(0, valueOf(mine) - valueOf(remains));
+    const auto pieces = chess::capturedBy(controller_.game(), side_);
+    captured_ = QList<chess::PieceType>(pieces.begin(), pieces.end());
+    const int balance = chess::materialBalance(controller_.position().board);
+    lead_ = std::max(0, side_ == chess::Color::White ? balance : -balance);
 }
 
 void CapturedTray::refresh()

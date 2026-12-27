@@ -12,6 +12,8 @@ interface Core {
   positionFen(): number;
   legalMoves(): number;
   lastSan(): number;
+  capturedBy(white: number): number;
+  materialBalance(): number;
   computerMove(level: number, seed: number): number;
   result(): number;
   check(): number;
@@ -85,6 +87,12 @@ export class Rules {
   }
   get san(): readonly string[] {
     return this.notation;
+  }
+  capturedBy(white: boolean) {
+    return this.read(this.core.capturedBy(white ? 1 : 0));
+  }
+  get materialBalance() {
+    return this.core.materialBalance();
   }
   get fen() {
     return this.read(this.core.positionFen());

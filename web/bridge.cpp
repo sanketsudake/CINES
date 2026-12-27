@@ -1,3 +1,4 @@
+#include "chess/Captures.hpp"
 #include "chess/Game.hpp"
 #include "chess/Pgn.hpp"
 #include "chess/Search.hpp"
@@ -40,6 +41,18 @@ EMSCRIPTEN_KEEPALIVE const char* positionFen()
 EMSCRIPTEN_KEEPALIVE const char* lastSan()
 {
     return game.lastMove() ? game.lastMove()->san.c_str() : "";
+}
+EMSCRIPTEN_KEEPALIVE const char* capturedBy(int white)
+{
+    const auto player = white ? chess::Color::White : chess::Color::Black;
+    buffer.clear();
+    for (auto type : chess::capturedBy(game, player))
+        buffer += chess::toChar(chess::Piece{type, chess::opposite(player)});
+    return buffer.c_str();
+}
+EMSCRIPTEN_KEEPALIVE int materialBalance()
+{
+    return chess::materialBalance(game.position().board);
 }
 EMSCRIPTEN_KEEPALIVE const char* legalMoves()
 {

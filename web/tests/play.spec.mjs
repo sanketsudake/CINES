@@ -162,6 +162,9 @@ async function privateGame(browser, { timed = false, phone = false } = {}) {
   await move(a, "d2d4");
   await expect(a.getByText("Rated game")).toHaveCount(0);
   await click(a, "Invite a friend");
+  const sides = a.getByRole("group", { name: "Your pieces" });
+  await expect(sides.getByRole("radio", { name: "White" })).toBeChecked();
+  await expect(sides.getByRole("radio", { name: "Random" })).toBeVisible();
   if (timed)
     await a
       .getByLabel("Time per player")
@@ -331,6 +334,60 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await b.close();
 });
 
+test("piece toggle and four-step slider work by touch and keyboard", async ({
+  page,
+}, info) => {
+  await load(page, 390, 844);
+  await click(page, "Play computer");
+  const sides = page.getByRole("group", { name: "Your pieces" });
+  const white = sides.getByRole("radio", { name: "White" });
+  const black = sides.getByRole("radio", { name: "Black" });
+  const slider = page.getByRole("slider", { name: "Difficulty" });
+  await expect(sides.getByRole("radio")).toHaveCount(2);
+  await expect(white).toBeChecked();
+  await expect(slider).toHaveAttribute("aria-valuetext", "Casual");
+  await page
+    .locator("dialog")
+    .screenshot({ path: info.outputPath("computer.png") });
+  await white.press("ArrowRight");
+  await expect(black).toBeChecked();
+  await expect(white).not.toBeChecked();
+  await slider.press("Home");
+  for (const [i, name] of [
+    "Beginner",
+    "Casual",
+    "Intermediate",
+    "Advanced",
+  ].entries()) {
+    if (i) await slider.press("ArrowRight");
+    await expect(slider).toHaveValue(String(i));
+    await expect(slider).toHaveAttribute("aria-valuetext", name);
+    await expect(page.locator(".difficulty strong")).toHaveText(name);
+  }
+  const box = await slider.boundingBox();
+  await (process.env.CINES_TOUCH === "1"
+    ? slider.tap({ position: { x: box.width / 3, y: 24 } })
+    : slider.click({ position: { x: box.width / 3, y: 24 } }));
+  await expect(slider).toHaveValue("1");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await slider.press("ArrowRight");
+  await page
+    .locator("dialog")
+    .screenshot({ path: info.outputPath("computer-dark.png") });
+  await expect(
+    page.locator("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth),
+  ).resolves.toBe(true);
+  await click(page, "Close");
+  await click(page, "Invite a friend");
+  await press(page.getByRole("radio", { name: "Random" }));
+  await expect(page.getByRole("radio", { name: "Random" })).toBeChecked();
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await page
+    .locator("dialog")
+    .screenshot({ path: info.outputPath("invite-dark.png") });
+});
+
 test("computer plays offline, restores both colours and undoes a turn", async ({
   page,
   context,
@@ -353,11 +410,14 @@ test("computer plays offline, restores both colours and undoes a turn", async ({
   await click(page, "Undo");
   await expect(page.locator("#score")).toBeEmpty();
   await click(page, "Change settings");
-  await page.getByLabel("Your pieces").selectOption({ label: "Black" });
-  await page.getByLabel("Difficulty").selectOption({ label: "Advanced" });
+  await press(page.getByRole("radio", { name: "Black" }));
+  const slider = page.getByRole("slider", { name: "Difficulty" });
+  await slider.press("End");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Advanced");
   await click(page, "Start game");
   await expect(page.locator("#status")).toHaveText("Your turn");
   await expect(page.locator("#bottom")).toContainText("Black · You");
+  await expect(page.locator("#mode")).toHaveText("Computer · Advanced");
   await expect(page.locator("#score span")).toHaveCount(2);
   await expect(page.locator("#undo")).toBeDisabled();
   await move(page, "e7e5");

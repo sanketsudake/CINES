@@ -1,4 +1,5 @@
 import { rulesUrl } from "./assets";
+import { chooseSide, chooseLevel } from "./setup";
 import { Board, piece } from "./board";
 import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
@@ -140,17 +141,18 @@ function computer() {
       ? "Starting a game replaces the current local game. Save a PGN first to keep a copy."
       : "Play offline at your own pace. You can undo a turn.",
   );
-  const side = select("Your pieces", ["White", "Black"]);
-  side.selectedIndex = opponent?.humanWhite === false ? 1 : 0;
-  const level = select("Difficulty", levels);
-  level.selectedIndex = opponent?.level ?? 1;
+  const side = chooseSide(
+    options,
+    opponent?.humanWhite === false ? "Black" : "White",
+  );
+  const level = chooseLevel(options, opponent?.level ?? 1);
   action(
     "Start game",
     () => {
       search.cancel();
       opponent = {
-        humanWhite: side.selectedIndex === 0,
-        level: level.selectedIndex,
+        humanWhite: side() === "White",
+        level: level.valueAsNumber,
       };
       local = [];
       store();
@@ -166,7 +168,7 @@ function create() {
       new URL(site).host +
       ". Keep this window open. Your local game stays on this device.",
   );
-  const side = select("Your pieces", ["White", "Black", "Random"]);
+  const side = chooseSide(options, "White", true);
   const control = select("Time per player", [
     "No clock",
     "5 minutes + 3 seconds",
@@ -176,13 +178,12 @@ function create() {
   action(
     "Create room",
     () => {
-      const white: Seat = (
-        side.selectedIndex === 2
-          ? crypto.getRandomValues(new Uint8Array(1))[0] % 2
-          : side.selectedIndex
-      )
-        ? "guest"
-        : "creator";
+      const choice = side();
+      const guestIsWhite =
+        choice === "Random"
+          ? crypto.getRandomValues(new Uint8Array(1))[0] % 2 === 1
+          : choice === "Black";
+      const white: Seat = guestIsWhite ? "guest" : "creator";
       const [seconds, increment] = [
         [0, 0],
         [300, 3],

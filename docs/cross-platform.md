@@ -27,7 +27,9 @@ An update never reloads an open game.
 
 Make the first move for two players on this device.
 For a solo game, choose **Play computer**.
-Select White or Black and one of four levels.
+Select **White** or **Black**.
+Tap or drag the difficulty slider to select **Beginner**, **Casual**, **Intermediate** or **Advanced**.
+Use the arrow keys to change the focused control.
 The default is White at Casual level.
 Choose **Start game**.
 The web opponent uses the desktop built-in C++ engine compiled to WebAssembly.
@@ -38,7 +40,7 @@ Stockfish is an optional desktop engine.
 ## Play with a friend online
 
 1. Choose **Invite a friend**.
-   Choose a colour and time control.
+   Choose **White**, **Black** or **Random** and select a time control.
    Select **Create room**.
 2. Choose **Share link** where available or **Copy link**.
    Send the link privately.

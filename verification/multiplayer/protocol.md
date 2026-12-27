@@ -123,9 +123,17 @@ The opposite seat is Black.
 The game starts from the standard chess position.
 
 The creator shares the selected endpoint, version, room ID and invite secret only after binding succeeds.
-Use an in-app paste or scan flow with a strict length limit of 8 KiB including the LAN certificate material.
-Keep invitations out of browser URLs, command lines and automatic clipboard writes.
-Explain that clipboard history and synchronization can retain an invitation when the player copies it.
+Accept a pasted invitation up to 8 KiB including the LAN certificate material.
+Keep LAN and self-hosted credentials in the invitation code.
+Only the hosted test service can also use a private HTTPS link.
+Use the exact origin `https://playcines.ssudake.com` with path `/`,
+no query and a fragment of the form `#join=<room>.<invite>`.
+Check the same lowercase hexadecimal fields as in the code.
+Remove the fragment from the current history entry before loading the board.
+Require a separate **Join game** action to claim the seat.
+A page preview must not redeem an invitation.
+Keep secrets out of HTTP requests, WebSocket URLs, command lines, logs and automatic clipboard writes.
+Explain that messaging services, clipboard history and browser synchronization can retain an invitation.
 Do not share a seat secret with the other player.
 
 Expire an unused invite after ten minutes on the authority clock.

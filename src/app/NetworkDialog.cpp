@@ -68,8 +68,7 @@ private:
         auto* fields = new QFormLayout(form);
         fields->setVerticalSpacing(14);
         auto* mode = new QComboBox;
-        mode->addItems(
-            {tr("Host a LAN game"), tr("Create on a private server"), tr("Join with an invitation")});
+        mode->addItems({tr("Host a LAN game"), tr("Invite a friend online"), tr("Join with an invitation")});
         fields->addRow(tr("&Game"), mode);
         auto* lan = new QComboBox;
         for (const auto& ip : QNetworkInterface::allAddresses()) {
@@ -77,7 +76,7 @@ private:
                 lan->addItem(ip.toString());
         }
         fields->addRow(tr("LAN &address"), lan);
-        auto* address = new QLineEdit;
+        auto* address = new QLineEdit(net::Invitation::publicHost);
         address->setPlaceholderText(tr("games.example.org or host LAN address"));
         address->setMaxLength(253);
         fields->addRow(tr("&Expected host"), address);
@@ -88,7 +87,7 @@ private:
         auto* card = new QLineEdit;
         card->setMaxLength(8193);
         card->setEchoMode(QLineEdit::Password);
-        card->setPlaceholderText(tr("Paste the private invitation"));
+        card->setPlaceholderText(tr("Paste the private link or code"));
         fields->addRow(tr("&Invitation"), card);
         auto* colour = new QComboBox;
         colour->addItems({tr("White"), tr("Black")});
@@ -122,7 +121,7 @@ private:
                                       "trusted private conversation."));
         };
         connect(mode, &QComboBox::currentIndexChanged, this, updateFields);
-        updateFields(0);
+        mode->setCurrentIndex(1);
         connect(go, &QPushButton::clicked, this, [=, this] {
             const auto index = mode->currentIndex();
             net::Endpoint target;
@@ -228,7 +227,8 @@ private:
             if (invitation_.isEmpty() || !client_.connected())
                 return;
             const net::Invitation token{endpoint_, client_.state().value(u"room").toString(), invitation_};
-            QApplication::clipboard()->setText(token.card());
+            const auto link = token.link();
+            QApplication::clipboard()->setText(link.isEmpty() ? token.card() : link);
             message_->setText(tr("Copied. Share privately. Clipboard history may keep a copy."));
         });
         connect(ready_, &QPushButton::clicked, this, [this] { client_.submit(u"ready"_s); });
@@ -321,9 +321,14 @@ private:
             status = turn ? tr("Your move") : tr("Opponent’s move");
         status_->setText(status);
         pairing_->setVisible(waiting);
+        QStringList groups;
+        for (qsizetype i = 0; i < assignment.size(); i += 4)
+            groups << assignment.mid(i, 4).toUpper();
         pairing_->setText(assignment.isEmpty()
                 ? tr("The invitation works once and expires after 10 minutes. Share only with your friend.")
-                : tr("Compare this code with your friend before you confirm.\n%1").arg(assignment));
+                : tr("Compare this code with your friend before you confirm.\n%1").arg(groups.join(u' ')));
+        const net::Invitation ticket{endpoint_, client_.state().value(u"room").toString(), invitation_};
+        copy_->setText(ticket.link().isEmpty() ? tr("Copy invitation code") : tr("Copy link"));
         copy_->setVisible(waiting && !invitation_.isEmpty());
         copy_->setEnabled(active);
         ready_->setVisible(waiting && !assignment.isEmpty() && !approved);

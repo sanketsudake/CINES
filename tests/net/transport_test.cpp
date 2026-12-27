@@ -11,6 +11,26 @@
 namespace cines::net {
 using namespace Qt::StringLiterals;
 namespace {
+TEST(Hosted, LinksOnlyJoinThePublicService)
+{
+    Invitation token{{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}}, randomHex(16), randomHex(32)};
+    const auto link = token.link();
+    EXPECT_EQ(link, u"https://playcines.ssudake.com/#join="_s + token.room + u'.' + token.invite);
+    const auto parsed = Invitation::parse(link);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->card(), token.card());
+    EXPECT_FALSE(Invitation::parse(link + u'.'));
+    EXPECT_FALSE(Invitation::parse(link.chopped(1)));
+    EXPECT_FALSE(Invitation::parse(QString(link).replace(u"com/"_s, u"com.example.org/"_s)));
+    EXPECT_FALSE(Invitation::parse(QString(link).replace(u"#join="_s, u"?join="_s)));
+    token.endpoint.port = 8443;
+    EXPECT_TRUE(token.link().isEmpty());
+    token.endpoint.host = u"other.ssudake.com"_s;
+    token.endpoint.port = 443;
+    EXPECT_TRUE(token.link().isEmpty());
+    ASSERT_TRUE(Invitation::parse(token.card()));
+}
+
 TEST(Hosted, ZoneCertificateOnlyForTheTestHost)
 {
     Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
@@ -241,6 +261,7 @@ TEST_F(Loopback, RecordAgreedGame)
 
 TEST_F(Loopback, RejectWrongPinBeforeRedeeming)
 {
+    EXPECT_TRUE(card().link().isEmpty());
     EXPECT_FALSE(Invitation::parse(card().card() + u' '));
     auto wrong = card();
     wrong.endpoint.pin[0] ^= 1;

@@ -122,6 +122,21 @@ QWidget* MainWindow::buildSidePanel()
 
     auto* outer = new QVBoxLayout(panel);
     outer->setContentsMargins(8, 0, 0, 0);
+    auto* quick = new QHBoxLayout;
+    auto* computer = new QPushButton(tr("Play computer…"), panel);
+    computer->setObjectName(QStringLiteral("playComputer"));
+    computer->setMinimumHeight(38);
+    connect(computer, &QPushButton::clicked, this, [this] { chooseGame(true); });
+    quick->addWidget(computer);
+#ifdef CINES_MULTIPLAYER
+    auto* online = new QPushButton(tr("Play online…"), panel);
+    online->setObjectName(QStringLiteral("playOnline"));
+    online->setMinimumHeight(38);
+    connect(online, &QPushButton::clicked, multiplayerAction_, &QAction::trigger);
+    connect(multiplayerAction_, &QAction::enabledChanged, online, &QPushButton::setEnabled);
+    quick->addWidget(online);
+#endif
+    outer->addLayout(quick);
     auto* start = new QPushButton(tr("New game…"), panel);
     connect(start, &QPushButton::clicked, newAction_, &QAction::trigger);
     auto* recent = new QPushButton(tr("Recent games"), panel);
@@ -301,7 +316,17 @@ void MainWindow::openHistory()
 
 void MainWindow::chooseNewGame()
 {
-    const auto options = chooseMatch(this, controller_->options());
+    chooseGame(false);
+}
+
+void MainWindow::chooseGame(bool computer)
+{
+    auto preset = controller_->options();
+    if (computer) {
+        preset.computer = chess::Color::Black;
+        preset.seconds = preset.increment = 0;
+    }
+    const auto options = chooseMatch(this, preset);
     if (!options || !saveGame())
         return;
     if (options->computer) {
@@ -319,17 +344,14 @@ void MainWindow::buildMenus()
     connect(newAction_, &QAction::triggered, this, &MainWindow::chooseNewGame);
 
 #ifdef CINES_MULTIPLAYER
-    auto* multiplayer = gameMenu->addAction(tr("Private multiplayer…"), this, [this] {
+    multiplayerAction_ = gameMenu->addAction(tr("Private multiplayer…"), this, [this] {
         if (controller_->liveTimed() || controller_->computerTurn())
             return;
         reviewPanel_->suspendAnalysis(true);
         openNetworkGame(this, scene_->theme());
         reviewPanel_->suspendAnalysis(false);
     });
-    multiplayer->setObjectName(QStringLiteral("privateMultiplayer"));
-    connect(gameMenu, &QMenu::aboutToShow, this, [this, multiplayer] {
-        multiplayer->setEnabled(!controller_->liveTimed() && !controller_->computerTurn());
-    });
+    multiplayerAction_->setObjectName(QStringLiteral("privateMultiplayer"));
 #endif
     gameMenu->addAction(tr("Open PGN…"), QKeySequence::Open, this, &MainWindow::openPgn);
     gameMenu->addAction(tr("Save PGN…"), QKeySequence::Save, this, &MainWindow::savePgn);
@@ -561,6 +583,9 @@ void MainWindow::onPositionChanged()
 
     const bool available
         = !controller_->liveTimed() && (!controller_->computerTurn() || controller_->canRedo());
+#ifdef CINES_MULTIPLAYER
+    multiplayerAction_->setEnabled(!controller_->liveTimed() && !controller_->computerTurn());
+#endif
     resignAction_->setEnabled(controller_->canResign());
     drawAction_->setEnabled(controller_->canOfferDraw());
     studyAction_->setEnabled(available);

@@ -10,8 +10,10 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QLabel>
 #include <QLayout>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTableView>
@@ -28,6 +30,26 @@ namespace {
 
 using chess::Color;
 using chess::Square;
+
+TEST(PlayingControls, ComputerShortcutPresetsAnOfflineGame)
+{
+    MainWindow window;
+    window.show();
+    auto* computer = window.findChild<QPushButton*>(QStringLiteral("playComputer"));
+    ASSERT_NE(computer, nullptr);
+    EXPECT_TRUE(computer->isVisible());
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        for (auto* option : dialog->findChildren<QComboBox*>())
+            if (option->currentText() == QStringLiteral("Computer"))
+                opened = true;
+        dialog->reject();
+    });
+    computer->click();
+    EXPECT_TRUE(opened);
+}
 
 #ifdef CINES_MULTIPLAYER
 TEST(PlayingControls, OpeningPrivatePlayClearsAndSuspendsOfflineHints)
@@ -51,13 +73,18 @@ TEST(PlayingControls, OpeningPrivatePlayClearsAndSuspendsOfflineHints)
     QTimer::singleShot(0, &window, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         ASSERT_NE(dialog, nullptr);
-        opened = true;
+        for (auto* address : dialog->findChildren<QLineEdit*>())
+            if (address->isVisible() && address->text() == QStringLiteral("playcines.ssudake.com"))
+                opened = true;
         EXPECT_FALSE(hint->isEnabled());
         EXPECT_FALSE(hint->isVisible());
         EXPECT_TRUE(thinking->text().isEmpty());
         dialog->reject();
     });
-    multiplayer->trigger();
+    auto* online = window.findChild<QPushButton*>(QStringLiteral("playOnline"));
+    ASSERT_NE(online, nullptr);
+    EXPECT_TRUE(online->isVisible());
+    online->click();
     EXPECT_TRUE(opened);
     EXPECT_TRUE(hint->isEnabled());
     EXPECT_TRUE(hint->isVisible());

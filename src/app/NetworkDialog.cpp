@@ -285,7 +285,7 @@ private:
         const bool final = phase == u"final";
         const bool white = state.value(u"white") == client_.seat();
         const bool active = client_.connected() && !client_.pending();
-        const bool turn = live && active && net::mover(state) == client_.seat();
+        const bool turn = client_.canPlay();
         const bool approved = state.value(u"ready").toArray().contains(client_.seat());
         const auto offers = state.value(u"offers").toArray();
         const bool offered = !offers.isEmpty() && offers.last() == state.value(u"rev");

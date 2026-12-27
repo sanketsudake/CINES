@@ -2,6 +2,7 @@
 #include "Server.hpp"
 #include <QProcess>
 #include <QSaveFile>
+#include <QSignalSpy>
 #include <QSslKey>
 #include <QTemporaryDir>
 #include <QTest>
@@ -229,6 +230,31 @@ TEST_F(Loopback, OnlyOneClaimWinsAndStoppingHostAbortsLivePlay)
     EXPECT_TRUE(player.state().value(u"result") == u"*"_s);
     EXPECT_FALSE(server.isListening());
 }
+TEST_F(Loopback, DuplicateSnapshotDoesNotResetBoardControls)
+{
+    join();
+    ASSERT_TRUE(host.submit(u"ready"_s));
+    ASSERT_TRUE(guest.submit(u"ready"_s));
+    ASSERT_TRUE(
+        QTest::qWaitFor([this] { return together() && host.state().value(u"phase") == u"live"_s; }, 5000));
+    ASSERT_TRUE(host.canPlay());
+    EXPECT_FALSE(guest.canPlay());
+    EXPECT_FALSE(guest.submit(u"resign"_s));
+    EXPECT_FALSE(host.submit(u"resign"_s, u"e2e4"_s));
+    QSignalSpy changes(&host, &Client::changed);
+    const auto peers = server.findChildren<QWebSocket*>();
+    ASSERT_EQ(peers.size(), 2);
+    for (auto* peer : peers) {
+        QSignalSpy pong(peer, &QWebSocket::pong);
+        peer->sendTextMessage(QString::fromLatin1(encode(host.state())));
+        // A pong confirms that the peer processed the preceding frame.
+        peer->ping();
+        ASSERT_TRUE(QTest::qWaitFor([&] { return !pong.isEmpty(); }, 3000));
+    }
+    EXPECT_TRUE(host.connected());
+    EXPECT_TRUE(changes.isEmpty());
+}
+
 TEST_F(Loopback, ConcurrentConfirmReconnectAndRematch)
 {
     join();

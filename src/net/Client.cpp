@@ -211,9 +211,18 @@ void Client::send(const Message& frame)
         socket_->sendTextMessage(QString::fromLatin1(encode(frame)));
 }
 
+bool Client::canPlay() const
+{
+    return synced_ && !pending() && state().value(u"phase") == u"live"_s && mover(state()) == seat_;
+}
+
 bool Client::submit(const QString& op, const QString& uci, bool offer)
 {
     if (!synced_ || pending())
+        return false;
+    if ((op == u"move" || op == u"resign" || op == u"accept") && !canPlay())
+        return false;
+    if (op != u"move" && (!uci.isEmpty() || offer))
         return false;
     auto cmd = request(op);
     cmd.insert(u"room"_s, room_);
@@ -317,8 +326,8 @@ void Client::receive(const Message& frame)
             voted_ = false;
         pending_ = {};
         watchdog_.start(30000);
-        emit notice(tr("The room declined this action."));
         emit changed();
+        emit notice(tr("The room declined this action."));
         return;
     }
     if (frame.value(u"room") != room_) {
@@ -367,6 +376,12 @@ void Client::receive(const Message& frame)
         emit changed();
         return;
     }
+    // An identical snapshot can complete a reconnect, sync or receipt.
+    // Other duplicates must leave open dialogs and selections alone.
+    const bool acknowledged
+        = pending() && ackSerial_ >= 0 && frame.value(u"serial").toInteger() >= ackSerial_;
+    if (change == Replica::Change::Duplicate && synced_ && !acknowledged)
+        return;
     if (frame.value(u"game") != oldGame) {
         approved_ = false;
         voted_ = false;
@@ -376,7 +391,7 @@ void Client::receive(const Message& frame)
         activeMs_ = -1;
     // A broadcast from the other seat can arrive before our own receipt.
     const bool rebound = !synced_ && !resyncing_;
-    if (rebound || (ackSerial_ >= 0 && frame.value(u"serial").toInteger() >= ackSerial_))
+    if (rebound || acknowledged)
         pending_ = {};
     if (frame.value(u"phase") == u"waiting"_s && !frame.value(u"ready").toArray().contains(seat_) && rebound)
         approved_ = false;

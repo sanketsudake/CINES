@@ -19,6 +19,7 @@ public:
     bool submit(const QString& op, const QString& uci = {}, bool offer = false);
     bool connected() const { return synced_; }
     bool pending() const { return !pending_.isEmpty(); }
+    bool canPlay() const;
     bool canResume() const;
     const QString& seat() const { return seat_; }
     const Message& state() const { return replica_.state(); }

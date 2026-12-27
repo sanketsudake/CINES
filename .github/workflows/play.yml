@@ -91,7 +91,7 @@ jobs:
         if: matrix.platform == 'android'
         working-directory: web/android
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
           ./gradlew --no-daemon assembleDebug
       - name: Build iOS simulator app
         if: matrix.platform == 'ios'

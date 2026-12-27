@@ -12,6 +12,7 @@ interface Core {
   positionFen(): number;
   legalMoves(): number;
   lastSan(): number;
+  computerMove(level: number, seed: number): number;
   result(): number;
   check(): number;
   flagResult(): number;
@@ -67,6 +68,14 @@ export class Rules {
       this.notation.push(this.read(this.core.lastSan()));
     }
     return true;
+  }
+  computerMove(level: number) {
+    return this.read(
+      this.core.computerMove(
+        level,
+        crypto.getRandomValues(new Uint32Array(1))[0],
+      ),
+    );
   }
   get result() {
     return results[this.core.result()];

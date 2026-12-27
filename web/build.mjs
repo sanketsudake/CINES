@@ -29,8 +29,8 @@ for (const lib of ["core", "app", "share", "haptics", "ios", "android"]) {
   );
 }
 await build({
-  entryPoints: ["ui/app.ts"],
-  outfile: "dist/play.js",
+  entryPoints: { play: "ui/app.ts", computer: "ui/computer.ts" },
+  outdir: "dist",
   bundle: true,
   minify: true,
   target: "es2022",
@@ -47,7 +47,7 @@ const files = readdirSync("dist", { recursive: true, withFileTypes: true })
 const hash = createHash("sha256");
 for (const name of files) hash.update(name).update(readFileSync("dist" + name));
 const worker = readFileSync("offline.js", "utf8");
-hash.update(worker);
+hash.update(worker).update(readFileSync("dist/index.html"));
 writeFileSync(
   "dist/sw.js",
   'const version="cines-' +

@@ -1,6 +1,8 @@
 #include "chess/Game.hpp"
 #include "chess/Pgn.hpp"
+#include "chess/Search.hpp"
 #include <emscripten/emscripten.h>
+#include <random>
 
 // One instance per client or Worker isolate. Calls are synchronous.
 // The JS adapter owns the move list and resets before switching games.
@@ -48,6 +50,17 @@ EMSCRIPTEN_KEEPALIVE const char* legalMoves()
             buffer += ' ';
         }
     return buffer.c_str();
+}
+EMSCRIPTEN_KEEPALIVE const char* computerMove(int level, unsigned seed)
+{
+    if (game.isOver())
+        return "";
+    std::minstd_rand rng(seed);
+    auto choice = chess::search::choose(
+        game.position(), level,
+        [&rng](int limit) { return std::uniform_int_distribution<int>(0, limit - 1)(rng); },
+        [] { return false; });
+    return copy(choice.move.toUci());
 }
 EMSCRIPTEN_KEEPALIVE int check()
 {

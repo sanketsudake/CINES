@@ -25,6 +25,7 @@ private:
     bool commit(Message next, Message metadata, const Message& receipt = {});
     Message bind(Connection socket, const Message& command);
     Message mutate(const QString& actor, const Message& command);
+    bool settleDeadline(qint64 now, bool clockLost = false);
     qint64 remaining(qint64 now) const;
 
     Storage& db_;

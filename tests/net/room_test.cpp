@@ -9,21 +9,28 @@ using namespace Qt::StringLiterals;
 namespace {
 struct Authority : testing::Test {
     qint64 now = 100000;
+    qint64 step = 0;
     QString invite = randomHex(32), host = randomHex(32), guest = randomHex(32);
     QTemporaryDir tmp;
     QString file = tmp.filePath(u"rooms.db"_s);
     std::unique_ptr<Storage> db = std::make_unique<Storage>(file);
-    Room room{*db, [this] { return now; }};
+    Room room{*db, [this] {
+                  const auto sample = now;
+                  now += step;
+                  return sample;
+              }};
 
-    void SetUp() override
+    void SetUp() override { create(60000, 2000); }
+
+    void create(int initial, int increment)
     {
         ASSERT_TRUE(tmp.isValid() && db->healthy());
         auto cmd = request(u"create"_s);
         cmd.insert(u"invite"_s, invite);
         cmd.insert(u"nextSecret"_s, host);
         cmd.insert(u"white"_s, u"creator"_s);
-        cmd.insert(u"initialMs"_s, 60000);
-        cmd.insert(u"incrementMs"_s, 2000);
+        cmd.insert(u"initialMs"_s, initial);
+        cmd.insert(u"incrementMs"_s, increment);
         ASSERT_TRUE(room.execute(1, cmd).value(u"type") == u"bound"_s);
     }
     Message claim() const
@@ -214,6 +221,22 @@ TEST_F(Authority, MateEarnsIncrement)
     chess::Game copy;
     EXPECT_TRUE(validateState(room.state(), copy));
 }
+struct UntimedAuthority : Authority {
+    void SetUp() override { create(0, 0); }
+};
+
+TEST_F(UntimedAuthority, IdleDeadlineDuringValidationAbortsBeforeWritingMove)
+{
+    start();
+    now += 24 * 60 * 60000 - 1;
+    step = 1;
+    const auto response = room.execute(1, move(u"e2e4"_s));
+    EXPECT_TRUE(response.value(u"type") == u"error"_s);
+    EXPECT_TRUE(room.state().value(u"reason") == u"aborted"_s);
+    EXPECT_TRUE(room.state().value(u"moves").toArray().isEmpty());
+    EXPECT_TRUE(db->load().first().value(u"state").toObject() == room.state());
+}
+
 TEST_F(Authority, DeadlineWinsEvenWhileDisconnected)
 {
     start();

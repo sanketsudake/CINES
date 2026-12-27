@@ -273,11 +273,10 @@ Message Room::mutate(const QString& actor, const Message& command)
         return illegal;
 
     const auto now = clock_();
-    if ((phase == u"waiting" && now - data.value(u"started").toInteger() >= 10 * minute)
-        || (phase == u"live" && remaining(now) == 0) || now - data.value(u"created").toInteger() >= 7 * day) {
-        tick();
+    // Validation may cross a deadline. Settle it against the committed
+    // position at the same instant used to charge the mover.
+    if (settleDeadline(now))
         return error(command, u"closed"_s);
-    }
     if (phase == u"live" && state_.value(u"initialMs").toInteger() > 0) {
         const auto increment = op == u"move" ? state_.value(u"incrementMs").toInteger() : 0;
         next.insert(timeField(game_.sideToMove()), remaining(now) + increment);
@@ -330,11 +329,17 @@ void Room::tick(bool clockLost)
 {
     if (state_.isEmpty() || !db_.healthy())
         return;
+    settleDeadline(clock_(), clockLost);
+}
+
+bool Room::settleDeadline(qint64 now, bool clockLost)
+{
     auto next = state_;
     auto data = metadata_;
-    const auto now = clock_();
     const bool absolute = now - data.value(u"created").toInteger() >= 7 * day;
     const auto phase = state_.value(u"phase").toString();
+    if (phase == u"final")
+        return absolute || now - data.value(u"changed").toInteger() >= 10 * minute;
     if (phase == u"waiting"
         && (clockLost || absolute || now - data.value(u"started").toInteger() >= 10 * minute))
         closeLobby(next);
@@ -346,12 +351,13 @@ void Room::tick(bool clockLost)
             next.insert(timeField(side), 0);
             end(next, u"flag"_s, chess::outcomeFor(chess::timeoutReason(game_.position()), side));
         } else
-            return;
+            return false;
         next.insert(u"rev"_s, next.value(u"rev").toInt() + 1);
     } else
-        return;
+        return false;
     data.insert(u"changed"_s, now);
     commit(next, data);
+    return true;
 }
 
 bool Room::expired() const

@@ -8,6 +8,7 @@ interface Core {
   memory: WebAssembly.Memory;
   _initialize(): void;
   resetGame(): void;
+  goToPly(ply: number): number;
   playMove(from: number, to: number, promotion: number): number;
   positionFen(): number;
   legalMoves(): number;
@@ -28,6 +29,7 @@ export class Rules {
   private moves: string[] = [];
   private notation: string[] = [];
   private decoder = new TextDecoder();
+  private reviewing = false;
   constructor(module: WebAssembly.Module) {
     const unsupported = () => {
       throw new Error("Unexpected file access");
@@ -45,7 +47,20 @@ export class Rules {
     const bytes = new Uint8Array(this.core.memory.buffer);
     return this.decoder.decode(bytes.subarray(start, bytes.indexOf(0, start)));
   }
+  // Only the displayed position changes. The SAN list and PGN keep the full game.
+  showPosition(ply: number) {
+    if (
+      !Number.isInteger(ply) ||
+      ply < 0 ||
+      ply > this.moves.length ||
+      !this.core.goToPly(ply)
+    )
+      return false;
+    this.reviewing = ply !== this.moves.length;
+    return true;
+  }
   load(moves: readonly string[]) {
+    if (this.reviewing) this.showPosition(this.moves.length);
     if (
       this.moves.length > moves.length ||
       this.moves.some((m, i) => m !== moves[i])

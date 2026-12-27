@@ -34,6 +34,10 @@ EMSCRIPTEN_KEEPALIVE int playMove(int from, int to, int promotion)
         uci += " qrbn"[promotion];
     return game.playUci(uci);
 }
+EMSCRIPTEN_KEEPALIVE int goToPly(unsigned ply)
+{
+    return game.goToPly(ply);
+}
 EMSCRIPTEN_KEEPALIVE const char* positionFen()
 {
     return copy(game.fen());

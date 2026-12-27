@@ -4,6 +4,7 @@ import {
   button,
   close,
   confirmAction,
+  copyText,
   dialog,
   element,
   input,
@@ -14,7 +15,8 @@ import {
 import { historyDialog } from "./recent";
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
-import { Board, piece } from "./board";
+import { Board, piece, pieces } from "./board";
+import { bindReplay, score } from "./score";
 import { showCaptures } from "./captures";
 import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
@@ -41,6 +43,79 @@ const search = new Search();
 let session: Session | undefined;
 let current = "";
 let unsaved = false;
+let reviewing: number | undefined;
+let hint = "";
+const undone: string[][] = [];
+
+function cancelAnalysis() {
+  search.cancel();
+  hint = "";
+}
+
+function review(ply?: number) {
+  if (session || !rules.showPosition(ply ?? game.moves.length)) return;
+  cancelAnalysis();
+  const entering = reviewing === undefined;
+  reviewing = ply;
+  render();
+  // On a phone the move list may be a full screen below the position.
+  if (entering && element("table").getBoundingClientRect().top < 0)
+    element("table").scrollIntoView({ block: "nearest" });
+}
+
+function takeBack(redo: boolean) {
+  if (session || reviewing !== undefined || game.finish) return;
+  if (redo) {
+    const turn = undone.pop();
+    if (!turn) return;
+    game.moves.push(...turn);
+  } else {
+    if (button("undo").disabled) return;
+    const pair =
+      game.opponent &&
+      game.opponent.humanWhite === (game.moves.length % 2 === 0);
+    undone.push(game.moves.splice(pair ? -2 : -1));
+  }
+  cancelAnalysis();
+  rules.load(game.moves);
+  store();
+  render();
+}
+
+function suggest() {
+  if (
+    session ||
+    reviewing !== undefined ||
+    game.result !== "*" ||
+    (game.opponent &&
+      game.opponent.humanWhite !== (game.moves.length % 2 === 0))
+  )
+    return;
+  close();
+  if (hint) {
+    cancelAnalysis();
+    render();
+    return;
+  }
+  hint = "pending";
+  render();
+  search.request(
+    game.moves,
+    levels.length - 1,
+    (move) => {
+      if (!rules.legal.includes(move)) return false;
+      hint = move;
+      render();
+      return true;
+    },
+    () => {
+      cancelAnalysis();
+      alertUser("Hint unavailable. Try again.");
+      render();
+    },
+  );
+}
+
 function store() {
   try {
     save(game, rules);
@@ -65,13 +140,16 @@ function switchGame(next: LocalGame, discard = false) {
   }
   if (!rules.load(next.moves)) {
     rules.load(game.moves);
+    if (reviewing !== undefined) rules.showPosition(reviewing);
     dialog(
       "Cannot open game",
       "The saved moves are invalid. Your board is unchanged.",
     );
     return;
   }
-  search.cancel();
+  cancelAnalysis();
+  reviewing = undefined;
+  undone.length = 0;
   game = next;
   store();
   leave();
@@ -81,12 +159,37 @@ function tools() {
   if (session) return;
   dialog("Game tools");
   action("Recent games", () => historyDialog(game, switchGame), "primary");
-  if (game.result !== "*") return;
+  if (reviewing !== undefined && rules.result === "*") {
+    action("Play from here", () => {
+      const copy = newGame();
+      copy.moves = game.moves.slice(0, reviewing);
+      switchGame(copy);
+    });
+  } else if (reviewing === undefined && undone.length && !game.finish) {
+    action("Redo", () => {
+      close();
+      takeBack(true);
+    });
+  }
+  const copies = document.createElement("div");
+  copies.className = "row copies";
+  options.append(copies);
+  action("Copy FEN", () => void copyText("FEN", rules.fen), "", copies);
+  action(
+    "Copy PGN",
+    () => void copyText("PGN", rules.pgn(game.result)),
+    "",
+    copies,
+  );
+  if (reviewing !== undefined || game.result !== "*") return;
   const white = game.moves.length % 2 === 0;
   if (game.opponent && game.opponent.humanWhite !== white) return;
+  if (game.moves.length < maxMoves)
+    action(hint ? "Hide hint" : "Hint", suggest);
   const player = white ? "White" : "Black";
   const other = white ? "Black" : "White";
   const finish = (reason: "accepted" | "resign") => {
+    cancelAnalysis();
     game.finish = reason;
     store();
     render();
@@ -132,7 +235,8 @@ function leave() {
 function start(setup: (s: Session) => void) {
   close();
   alertUser("");
-  search.cancel();
+  cancelAnalysis();
+  reviewing = undefined;
   const s = (session = new Session(rules, render));
   flipped = offer = false;
   rules.load([]);
@@ -334,11 +438,14 @@ function leavePrompt() {
 function localMove(uci: string) {
   if (
     session ||
+    reviewing !== undefined ||
     game.result !== "*" ||
     game.moves.length >= maxMoves ||
     !rules.load([...game.moves, uci])
   )
     return false;
+  if (hint) cancelAnalysis();
+  undone.length = 0;
   game.moves.push(uci);
   feedback();
   store();
@@ -400,34 +507,6 @@ function clocks() {
     if (t.textContent !== label) t.textContent = label;
   }
 }
-function score() {
-  const list = element("score");
-  const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop < 16;
-  const moves = rules.san;
-  let i = 0;
-  for (; i < moves.length; i += 2) {
-    let row = list.children[i / 2];
-    const key = moves[i] + " " + (moves[i + 1] ?? "");
-    if (row?.getAttribute("data-moves") === key) continue;
-    if (!row) {
-      row = document.createElement("div");
-      list.append(row);
-    }
-    row.setAttribute("data-moves", key);
-    row.replaceChildren();
-    for (const label of [
-      String(i / 2 + 1) + ".",
-      moves[i],
-      moves[i + 1],
-    ].filter(Boolean)) {
-      const span = document.createElement("span");
-      span.textContent = label;
-      row.append(span);
-    }
-  }
-  while (list.children.length > i / 2) list.lastElementChild?.remove();
-  if (atBottom) list.scrollTop = list.scrollHeight;
-}
 function render() {
   const { moves: local, opponent } = game;
   const net = session,
@@ -439,9 +518,14 @@ function render() {
   if (s && current.split("-")[0] !== s.game) flipped = s.white !== net?.seat;
   if (s && current !== rev && moves.length) feedback();
   current = rev;
-  const white = moves.length % 2 === 0,
+  const ply = reviewing ?? moves.length;
+  const white = ply % 2 === 0,
     mine = s?.white === net?.seat;
-  const result = net ? (s?.result ?? rules.result) : game.result;
+  const result = net
+    ? (s?.result ?? rules.result)
+    : reviewing !== undefined && ply < moves.length
+      ? "*"
+      : game.result;
   const ended = result !== "*" || s?.phase === "final" || s?.phase === "closed";
   const localTurn = (white ? "White" : "Black") + " to move";
   const check = rules.check ? " · Check" : "";
@@ -449,6 +533,7 @@ function render() {
     details = "";
   const thinking =
     !net &&
+    reviewing === undefined &&
     opponent &&
     opponent.humanWhite !== white &&
     !ended &&
@@ -457,6 +542,7 @@ function render() {
   element("shareStatus").textContent = "";
   if (
     sheet.open &&
+    net &&
     options.querySelector("textarea[readonly]") &&
     !net?.invitation
   )
@@ -534,6 +620,14 @@ function render() {
     if (net.pending && !net.message) title = "Confirming…";
     if (net.ended || s?.phase === "final") control("Local board", leave);
     else if (!s) control(net.ranked ? "Stop search" : "Cancel", leave);
+  } else if (reviewing !== undefined) {
+    title = ply
+      ? "After " +
+        Math.ceil(ply / 2) +
+        (ply % 2 ? ". " : "… ") +
+        rules.san[ply - 1] +
+        check
+      : "Starting position";
   } else if (thinking) {
     title = search.failed ? "Computer unavailable" : "Computer is thinking…";
     if (search.failed) {
@@ -554,6 +648,16 @@ function render() {
     }
   } else {
     if (opponent && !ended) title = "Your turn" + check;
+    if (hint)
+      details =
+        hint === "pending"
+          ? "Finding a move…"
+          : "Try " +
+            hint.slice(0, 2) +
+            " to " +
+            hint.slice(2, 4) +
+            (hint[4] ? " and promote to " + pieces[hint[4]] : "") +
+            ".";
     if (ended) {
       control("Rematch", () => switchGame(newGame(opponent)), "primary");
       control("Invite a friend", create);
@@ -601,20 +705,30 @@ function render() {
     : "";
   if (element("presence").textContent !== presence)
     element("presence").textContent = presence;
-  element("details").textContent = details;
-  element("mode").textContent = net
-    ? net.ranked
-      ? "Rated · 5 + 3"
-      : "Private room"
-    : opponent
-      ? "Computer · " + levels[opponent.level]
-      : "Pass and play";
+  if (element("details").textContent !== details)
+    element("details").textContent = details;
+  element("mode").textContent =
+    reviewing !== undefined
+      ? "Review · " + ply + " of " + local.length
+      : net
+        ? net.ranked
+          ? "Rated · 5 + 3"
+          : "Private room"
+        : opponent
+          ? "Computer · " + levels[opponent.level]
+          : "Pass and play";
   button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
   button("online").disabled = false;
+  button("review").hidden = !!net || !local.length || reviewing !== undefined;
+  element("replay").hidden = reviewing === undefined;
+  button("first").disabled = button("prev").disabled = !ply;
+  button("next").disabled = ply === local.length;
   button("new").hidden = !!net;
   button("undo").hidden = button("more").hidden = !!net;
   button("undo").disabled =
-    !!game.finish || local.length <= (opponent?.humanWhite === false ? 1 : 0);
+    reviewing !== undefined ||
+    !!game.finish ||
+    local.length <= (opponent?.humanWhite === false ? 1 : 0);
   button("export").disabled = net
     ? s?.phase !== "final"
     : !local.length && !ended;
@@ -657,10 +771,16 @@ function render() {
   board.update(
     rules,
     flipped,
-    moves.at(-1) ?? "",
-    net ? !!net.canPlay : !ended && !thinking && local.length < maxMoves,
+    moves[ply - 1] ?? "",
+    net
+      ? !!net.canPlay
+      : reviewing === undefined &&
+          !ended &&
+          !thinking &&
+          local.length < maxMoves,
+    hint === "pending" ? "" : hint,
   );
-  score();
+  score(element("score"), rules.san, ply, net ? undefined : review);
   scheduleClocks();
   if (thinking && opponent)
     search.request(local, opponent.level, localMove, render);
@@ -705,20 +825,11 @@ async function main() {
         reset,
       );
   };
-  button("undo").onclick = () => {
-    if (!session && !button("undo").disabled) {
-      search.cancel();
-      if (
-        game.opponent &&
-        game.opponent.humanWhite === (game.moves.length % 2 === 0)
-      )
-        game.moves.pop();
-      game.moves.pop();
-      rules.load(game.moves);
-      store();
-      render();
-    }
-  };
+  bindReplay(
+    () => (session ? undefined : { ply: reviewing, length: game.moves.length }),
+    review,
+    takeBack,
+  );
   button("flip").onclick = () => {
     flipped = !flipped;
     render();
@@ -731,12 +842,16 @@ async function main() {
   button("help").onclick = () => {
     dialog(
       "How to play",
-      "Tap a piece and then a highlighted square, or drag the piece. Use arrow keys and Enter to play with a keyboard. Press Escape to clear a selection.",
+      "Tap a piece and then a highlighted square, or drag the piece. Press F6 to focus the board. Use arrow keys and Enter to play. Press Escape to clear a selection.",
     );
     const text = document.createElement("p");
     text.textContent =
       "Play both sides here or choose Play computer for a solo game. Save PGN to keep a copy. To play online, send a private link and compare the pairing code before you both select Ready. Keep the app open to reconnect. Clocks continue while you are away.";
     options.append(text);
+    const tools = document.createElement("p");
+    tools.textContent =
+      "Use More for hints, results and recent local games. Select a move to review it. Use the arrows to step through the game. Choose Back to game to resume or More → Play from here to try a line on a copy.";
+    options.append(tools);
     const captures = document.createElement("p");
     captures.textContent =
       "Each player’s row shows the pieces they captured. A plus sign shows how many points that player is ahead. A pawn is worth 1, a knight or bishop 3, a rook 5 and a queen 9.";

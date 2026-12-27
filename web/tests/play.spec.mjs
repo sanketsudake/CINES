@@ -33,7 +33,9 @@ test("phone and desktop layout, keyboard, flip, undo, local archive and offline"
   for (const key of ["Enter", "ArrowUp", "ArrowUp", "Enter"])
     await page.keyboard.press(key);
   await expect(page.locator("#score")).toContainText("e4");
-  await click(page, "Flip");
+  await page.keyboard.press("F6");
+  await expect(square(page, "e4")).toBeFocused();
+  await page.keyboard.press("f");
   await expect(page.locator("#board button").first()).toHaveAccessibleName(
     /^h1/,
   );
@@ -158,6 +160,13 @@ test("promotion, underpromotion and game over", async ({ page }) => {
   await expect(page.locator(".captures img")).toHaveCount(0);
   for (const m of ["f2f3", "e7e5", "g2g4", "d8h4"]) await move(page, m);
   await expect(page.locator("#status")).toHaveText("Black wins");
+  await expect(page.locator("#details")).toHaveText("Checkmate");
+  await click(page, "Review");
+  await page.keyboard.press("End");
+  await expect(page.locator("#status")).toHaveText("Black wins");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("#status")).toHaveText("After 2. g4");
+  await page.keyboard.press("Escape");
   await expect(page.locator("#details")).toHaveText("Checkmate");
 });
 // Safari can give individual rows extra height even when the outer board is square.
@@ -325,6 +334,8 @@ async function privateGame(browser, { timed = false, phone = false } = {}) {
   await click(b, "Ready");
   await expect(a.locator("#status")).toHaveText("Your turn");
   await expect(a.locator("#more")).toBeHidden();
+  await expect(a.locator("#review")).toBeHidden();
+  await expect(a.locator("#score button")).toHaveCount(0);
   await expect(b.locator("#status")).toHaveText("Opponent’s turn");
   await checkSquares(a);
   await checkSquares(b);
@@ -392,6 +403,9 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await expect(b.locator("#status")).toHaveText("Your turn", {
     timeout: 10000,
   });
+  await expect(b.locator("#score")).toContainText("e4");
+  await expect(b.locator("#score button")).toHaveCount(0);
+  await b.keyboard.press("Control+z");
   await expect(b.locator("#score")).toContainText("e4");
   await expect(a.locator("#presence")).toBeEmpty();
   await expect(a.locator("#top strong")).toHaveText("Black");
@@ -666,4 +680,186 @@ test("a full local store warns before discarding an unsaved game", async ({
   await expect(page.locator("#title")).toHaveText("Replace unsaved game?");
   await click(page, "Keep playing");
   await expect(page.locator("#score")).toContainText("d4");
+});
+
+test("review shows the right position and keeps the full PGN and original line", async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value) => {
+          window.copied = value;
+        },
+      },
+    });
+  });
+  await load(page, 390, 844);
+  for (const uci of ["e2e4", "d7d5", "e4d5", "d8d5"]) await move(page, uci);
+  const snapshot = () =>
+    page.evaluate(() => localStorage.getItem("cines.game.v1"));
+  const original = await snapshot();
+  await click(page, "Review");
+  await expect(page.locator("#status")).toHaveText("Starting position");
+  await expect(page.locator(".captures img")).toHaveCount(0);
+  await expect(page.locator("#undo")).toBeDisabled();
+  await move(page, "d2d4");
+  await expect(page.locator("#status")).toHaveText("Starting position");
+  await click(page, "Next move");
+  await expect(page.locator("#score [aria-current]")).toHaveText("e4");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#score [aria-current]")).toHaveText("d5");
+  await press(page.locator("#score button").filter({ hasText: "exd5" }));
+  await expect(page.locator("#bottom .captures b")).toHaveText("+1");
+  await expect(page.locator("#top .captures")).toBeHidden();
+  await page.screenshot({
+    path: info.outputPath("replay.png"),
+    fullPage: true,
+  });
+  await click(page, "More");
+  await expect(page.getByText("Hint", { exact: true })).toHaveCount(0);
+  await click(page, "Copy FEN");
+  await expect
+    .poll(() => page.evaluate(() => window.copied))
+    .toContain(" b KQkq - 0 2");
+  await click(page, "More");
+  await click(page, "Copy PGN");
+  await expect
+    .poll(() => page.evaluate(() => window.copied))
+    .toContain("1. e4 d5 2. exd5 Qxd5 *");
+  await click(page, "Previous move");
+  await click(page, "Back to game");
+  await expect(page.locator(".captures img")).toHaveCount(2);
+  expect(await snapshot()).toBe(original);
+  await click(page, "Undo");
+  await click(page, "More");
+  await click(page, "Redo");
+  await expect(page.locator(".captures img")).toHaveCount(2);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#score")).not.toContainText("Qxd5");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(page.locator("#score")).toContainText("Qxd5");
+  await press(page.locator("#score button").first());
+  await click(page, "More");
+  await click(page, "Play from here");
+  await expect(page.locator("#status")).toHaveText("Black to move");
+  await move(page, "c7c5");
+  await openRecent(page);
+  await expect(page.locator(".recent button")).toHaveCount(2);
+  await expect(page.locator(".recent")).toContainText("Qxd5");
+  await expect(page.locator(".recent")).toContainText("e4 c5");
+});
+
+test("a local hint works offline without playing a move or changing the save", async ({
+  page,
+  context,
+}, info) => {
+  await load(page, 320, 640);
+  await click(page, "Play computer");
+  await click(page, "Start game");
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await context.setOffline(true);
+  await click(page, "More");
+  await page
+    .locator("dialog")
+    .screenshot({ path: info.outputPath("tools.png") });
+  await click(page, "Hint");
+  await expect(page.locator("#details")).toHaveText(
+    /Try [a-h][1-8] to [a-h][1-8]/,
+  );
+  await expect(page.locator(".cell.hint")).toHaveCount(2);
+  await expect(page.locator("#score")).toBeEmpty();
+  const suggested = (await page.locator("#details").textContent()).match(
+    /[a-h][1-8]/g,
+  );
+  await move(page, suggested.join(""));
+  await expect(page.locator(".cell.hint")).toHaveCount(0);
+  await expect(page.locator("#score span")).toHaveCount(3);
+  const line = await page.locator("#score").textContent();
+  await click(page, "Undo");
+  await click(page, "More");
+  await click(page, "Redo");
+  await expect(page.locator("#score")).toHaveText(line);
+  await click(page, "Undo");
+  await move(page, "e2e4");
+  await expect(page.locator("#status")).toHaveText("Your turn");
+  await click(page, "More");
+  await expect(page.getByText("Redo", { exact: true })).toHaveCount(0);
+});
+
+test("a late hint cannot change a new position and clipboard fallback selects the PGN", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.Worker = class {
+      terminate() {}
+      postMessage() {
+        window.lateHint = () => this.onmessage({ data: "d2d4" });
+      }
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+  });
+  await load(page);
+  await click(page, "More");
+  await click(page, "Hint");
+  await move(page, "c2c4");
+  await page.evaluate(() => window.lateHint());
+  await expect(page.locator(".cell.hint")).toHaveCount(0);
+  await expect(page.locator("#details")).toBeEmpty();
+  await click(page, "More");
+  await click(page, "Copy PGN");
+  const field = page.getByLabel("PGN", { exact: true });
+  await expect(field).toHaveValue(/1\. c4 \*/);
+  await expect(
+    field.evaluate(
+      (t) => t.selectionStart === 0 && t.selectionEnd === t.value.length,
+    ),
+  ).resolves.toBe(true);
+});
+
+test("recent games keep the latest 50 entries and reject illegal saved moves", async ({
+  page,
+}) => {
+  await load(page);
+  await move(page, "d2d4");
+  await page.evaluate(() => {
+    const game = JSON.parse(localStorage.getItem("cines.game.v1"));
+    localStorage.setItem(
+      "cines.recent.v1",
+      JSON.stringify(
+        Array.from({ length: 50 }, (_, i) => ({
+          ...game,
+          key: i.toString(16).padStart(32, "0"),
+          updated: game.updated - i - 1,
+          opening: i ? "e4" : "e5",
+          moves: i ? ["e2e4"] : ["e2e5"],
+        })),
+      ),
+    );
+  });
+  await openRecent(page);
+  const rows = page.locator(".recent button");
+  await expect(rows).toHaveCount(50);
+  await press(rows.nth(1));
+  await expect(page.locator("#title")).toHaveText("Cannot open game");
+  await click(page, "Close");
+  await move(page, "d7d5");
+  await expect(page.locator("#score")).toContainText("d5");
+  await click(page, "New game");
+  await press(page.locator("dialog").getByRole("button", { name: "New game" }));
+  await move(page, "g1f3");
+  await openRecent(page);
+  await expect(rows).toHaveCount(50);
+  await expect(rows.nth(1)).toContainText("d4 d5");
+  expect(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem("cines.recent.v1")).length,
+    ),
+  ).toBe(49);
 });

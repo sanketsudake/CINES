@@ -83,3 +83,24 @@ test("the deadline takes precedence over a move and increment", () => {
     moves: [],
   });
 });
+
+test("position review preserves the full line and resets on load", () => {
+  const rules = engine();
+  const moves = ["e2e4", "d7d5", "e4d5", "d8d5"];
+  expect(rules.load(moves)).toBe(true);
+  const pgn = rules.pgn(),
+    fen = rules.fen;
+  expect(rules.showPosition(3)).toBe(true);
+  expect(rules.materialBalance).toBe(1);
+  expect(rules.capturedBy(false)).toBe("");
+  expect(rules.showPosition(0)).toBe(true);
+  expect(rules.capturedBy(true)).toBe("");
+  expect(rules.pgn()).toBe(pgn);
+  for (const invalid of [NaN, 1.5, -1, 5])
+    expect(rules.showPosition(invalid)).toBe(false);
+  expect(rules.load(moves)).toBe(true);
+  expect(rules.fen).toBe(fen);
+  expect(rules.showPosition(1)).toBe(true);
+  expect(rules.load([...moves, "b1c3"])).toBe(true);
+  expect(rules.san.at(-1)).toBe("Nc3");
+});

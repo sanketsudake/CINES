@@ -75,3 +75,21 @@ export function confirmAction(
     "danger",
   );
 }
+
+export async function copyText(label: string, text: string) {
+  const menu = options.firstElementChild;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (menu === options.firstElementChild) {
+      close();
+      alertUser(label + " copied.");
+    }
+  } catch {
+    if (menu !== options.firstElementChild) return;
+    dialog("Copy " + label, "Select the text and copy it.");
+    const field = input(label, text, true);
+    field.focus();
+    field.select();
+    action("Done", close);
+  }
+}

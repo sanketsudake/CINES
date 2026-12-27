@@ -26,6 +26,7 @@ export class Board {
   private legal: string[] = [];
   private position = "";
   private last = "";
+  private hint = "";
   private flipped = false;
   private check = "";
   private cells: HTMLButtonElement[] = [];
@@ -103,7 +104,14 @@ export class Board {
     this.paint();
     if (choices.length) this.play(choices);
   }
-  update(engine: Rules, flip: boolean, last: string, enabled: boolean) {
+  update(
+    engine: Rules,
+    flip: boolean,
+    last: string,
+    enabled: boolean,
+    hint = "",
+  ) {
+    this.hint = hint;
     const [fen, turn] = engine.fen.split(" ");
     const position = fen
       .replaceAll("/", "")
@@ -133,6 +141,8 @@ export class Board {
           ? "empty"
           : (code === code.toUpperCase() ? "White " : "Black ") +
             pieces[code.toLowerCase()];
+      const suggested =
+        this.hint.slice(0, 2) === square || this.hint.slice(2, 4) === square;
       cell.className = [
         "cell",
         (i + Math.floor(i / 8)) % 2 ? "dark" : "",
@@ -140,6 +150,7 @@ export class Board {
           ? "last"
           : "",
         this.selected === square ? "selected" : "",
+        suggested ? "hint" : "",
         targets.has(square) ? "target" : "",
         code === this.check ? "check" : "",
       ].join(" ");
@@ -148,6 +159,7 @@ export class Board {
         square +
           ", " +
           label +
+          (suggested ? ", suggested move" : "") +
           (targets.has(square) ? ", legal destination" : ""),
       );
       cell.setAttribute("aria-pressed", String(this.selected === square));

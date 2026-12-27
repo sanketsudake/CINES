@@ -60,8 +60,30 @@
           <div id="mode">Pass and play</div>
           <h2 id="status" aria-live="polite">Loading board…</h2>
           <div id="presence" role="status" aria-atomic="true"></div>
-          <div id="details"></div>
+          <div id="details" aria-live="polite"></div>
           <div id="actions" class="row"></div>
+          <div
+            class="row"
+            id="replay"
+            role="group"
+            aria-label="Review moves"
+            hidden
+          >
+            <button
+              id="first"
+              aria-label="Starting position"
+              title="Starting position"
+            >
+              <svg viewBox="0 0 24 24"><path d="M5 5v14m13-14-8 7 8 7" /></svg>
+            </button>
+            <button id="prev" aria-label="Previous move" title="Previous move">
+              <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg>
+            </button>
+            <button id="next" aria-label="Next move" title="Next move">
+              <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg>
+            </button>
+            <button class="primary" id="return">Back to game</button>
+          </div>
           <div id="shareStatus" role="status"></div>
         </div>
         <div class="toolbar">
@@ -85,7 +107,10 @@
         <div class="moves">
           <div class="row">
             <h3>Moves</h3>
-            <button id="export" disabled>Save PGN</button>
+            <div class="row">
+              <button id="review" class="text" hidden>Review</button>
+              <button id="export" disabled>Save PGN</button>
+            </div>
           </div>
           <div id="score" tabindex="0" aria-label="Move history"></div>
         </div>

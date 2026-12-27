@@ -1,0 +1,80 @@
+import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { Rules } from "../shared/rules";
+import { command, id } from "../shared/protocol";
+import { valid } from "../ui/validate";
+import { lobby, apply, expire } from "../worker/room";
+
+const moduleBytes = readFileSync("dist/rules.wasm");
+const engine = () => new Rules(new WebAssembly.Module(moduleBytes));
+test("the packaged engine handles en passant, castling, repetition and a new game", () => {
+  const rules = engine();
+  expect(rules.load(["e2e4", "a7a6", "e4e5", "d7d5", "e5d6"])).toBe(true);
+  expect(rules.san.at(-1)).toBe("exd6");
+  expect(
+    rules.load(["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "e1g1"]),
+  ).toBe(true);
+  expect(rules.san.at(-1)).toBe("O-O");
+  const cycle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+  expect(rules.load([...cycle, ...cycle])).toBe(true);
+  expect(rules.result).toBe("1/2-1/2");
+  expect(rules.load([...cycle, ...cycle, "e2e4"])).toBe(false);
+  expect(rules.load([])).toBe(true);
+  expect(rules.legal.length).toBe(20);
+  expect(rules.pgn()).not.toContain("O-O");
+});
+test("a received state cannot add a local move or change a clock or colour", () => {
+  const rules = engine();
+  const { state } = lobby(
+    { initialMs: 60000, incrementMs: 0, white: "creator" },
+    1,
+  );
+  state.phase = "live";
+  state.assignment = id();
+  const next = { ...state, moves: ["e2e4"], rev: 1, serial: 2, whiteMs: 59000 };
+  const sent = { type: "move", base: 0, uci: "e2e4", offer: false, id: id() };
+  const check = (s: typeof state) =>
+    valid(s, state, "creator", true, false, sent, rules);
+  expect(check(next)).toBe(true);
+  expect(valid(next, state, "creator", true, false, undefined, rules)).toBe(
+    false,
+  );
+  expect(check({ ...next, blackMs: 30000 })).toBe(false);
+  expect(check({ ...next, white: "guest" })).toBe(false);
+  expect(check({ ...next, moves: ["g1f3"] })).toBe(false);
+  expect(check({ ...next, offers: [1] })).toBe(false);
+  expect(
+    check({ ...next, phase: "final", result: "1-0", reason: "mate" }),
+  ).toBe(false);
+});
+test("the deadline takes precedence over a move and increment", () => {
+  const rules = engine();
+  const room = lobby(
+    { initialMs: 60000, incrementMs: 1000, white: "creator" },
+    1000,
+  );
+  room.state.phase = "live";
+  room.state.assignment = id();
+  const input = JSON.stringify({
+    v: 1,
+    type: "move",
+    room: room.state.room,
+    game: room.state.game,
+    id: id(),
+    base: 0,
+    uci: "e2e4",
+    offer: false,
+  });
+  const move = command(input)!;
+  expect(command(input.replace('"base":0', '"base":0,"base":0'))).toBeNull();
+  expect(command(input.replace('"base":0', '"base":-1'))).toBeNull();
+  expect(apply(room, move, "creator", 61000, rules, true)).toBe(false);
+  expect(expire(room, 61000, rules)).toBe(true);
+  expect(room.state).toMatchObject({
+    rev: 1,
+    result: "0-1",
+    reason: "flag",
+    whiteMs: 0,
+    moves: [],
+  });
+});

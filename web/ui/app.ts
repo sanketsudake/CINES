@@ -1,5 +1,5 @@
 import { Board, piece } from "./board";
-import { Rules, results } from "../shared/rules";
+import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
 import { Session, parseInvite, profile, site } from "./session";
 import { native, feedback, exportPgn, lifecycle, share } from "./platform";
@@ -302,6 +302,14 @@ function move(choices: string[]) {
     b.append(piece(rules.san.length % 2 ? move[4] : move[4].toUpperCase()));
   }
 }
+let clockTimer = 0;
+function scheduleClocks() {
+  clearInterval(clockTimer);
+  clocks();
+  const s = session?.state;
+  if (s?.phase === "live" && s.initialMs && !document.hidden)
+    clockTimer = window.setInterval(clocks, 250);
+}
 function clocks() {
   for (const [key, white] of [
     ["top", flipped],
@@ -412,9 +420,9 @@ function render() {
         else details = "Waiting for a rematch.";
       }
     }
-    if (net.pending) title = "Confirming…";
-    if (net.ended || !s || s.phase === "final")
-      control(net.ranked && !s ? "Stop search" : "Local board", leave);
+    if (net.pending && !net.message) title = "Confirming…";
+    if (net.ended || s?.phase === "final") control("Local board", leave);
+    else if (!s) control(net.ranked ? "Stop search" : "Cancel", leave);
   }
   if (ended) {
     title =
@@ -439,7 +447,7 @@ function render() {
               : "";
     details = [reason, details].filter(Boolean).join(" · ");
   }
-  status.textContent = title;
+  if (status.textContent !== title) status.textContent = title;
   element("details").textContent = details;
   element("mode").textContent = net
     ? net.ranked
@@ -475,7 +483,7 @@ function render() {
     net ? !!net.canPlay : !ended && local.length < maxMoves,
   );
   score();
-  clocks();
+  scheduleClocks();
 }
 async function main() {
   const bytes = await fetch("/rules.wasm").then((r) => r.arrayBuffer());
@@ -557,9 +565,7 @@ async function main() {
       return true;
     },
   );
-  setInterval(() => {
-    if (!document.hidden && session?.state?.initialMs) clocks();
-  }, 250);
+  document.addEventListener("visibilitychange", scheduleClocks);
   render();
 }
 main().catch(() => {

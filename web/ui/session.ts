@@ -320,6 +320,7 @@ export class Session {
     };
     if (type === "ready") this.approved = true;
     if (type === "rematch") this.voted = true;
+    this.message = "";
     this.pending = intent;
     this.socket.send(JSON.stringify({ ...intent, v: 1, room, game }));
     this.watchdog();

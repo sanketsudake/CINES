@@ -82,11 +82,21 @@ test("promotion, underpromotion and game over", async ({ page }) => {
   await expect(page.locator("#status")).toHaveText("Black wins");
   await expect(page.locator("#details")).toHaveText("Checkmate");
 });
-test("two screens pair, play, agree a draw and swap colours", async ({
+test("two screens pair, reconnect, agree a draw and swap colours", async ({
   browser,
 }) => {
   const a = await browser.newPage(),
     b = await browser.newPage();
+  await b.addInitScript(() => {
+    const WebSocketImpl = window.WebSocket;
+    window.WebSocket = class extends WebSocketImpl {
+      constructor(...args) {
+        super(...args);
+        if (String(args[0]).endsWith("/cines/web/v1"))
+          window.disconnectSeat = () => this.close();
+      }
+    };
+  });
   await load(a, 1280, 800);
   await load(b);
   await move(a, "d2d4");
@@ -94,7 +104,9 @@ test("two screens pair, play, agree a draw and swap colours", async ({
   await expect(a.getByText("Rated game")).toHaveCount(0);
   await click(a, "Invite a friend");
   await click(a, "Create room");
-  await expect(a.locator("#status")).toHaveText("Waiting for a friend", {timeout:10000});
+  await expect(a.locator("#status")).toHaveText("Waiting for a friend", {
+    timeout: 10000,
+  });
   await click(a, "Share invitation");
   const invite = await a.locator("textarea").inputValue();
   await a.locator("#close").click();
@@ -103,13 +115,19 @@ test("two screens pair, play, agree a draw and swap colours", async ({
   await b.locator("textarea").fill(invite);
   await click(b, "Join room");
   await expect(b.locator("#details")).toContainText("Compare code");
+  await expect(a.locator("#details")).toContainText("Compare code");
   expect(await a.locator("#details").textContent()).toEqual(
     await b.locator("#details").textContent(),
   );
   await click(a, "Ready");
   await click(b, "Ready");
   await expect(a.locator("#status")).toHaveText("Your turn");
+  await b.evaluate(() => window.disconnectSeat());
+  await expect(b.locator("#status")).toHaveText("Reconnecting…");
   await move(a, "e2e4");
+  await expect(b.locator("#status")).toHaveText("Your turn", {
+    timeout: 10000,
+  });
   await expect(b.locator("#score")).toContainText("e4");
   await click(b, "Offer draw");
   await move(b, "e7e5");

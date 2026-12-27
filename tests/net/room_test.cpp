@@ -166,10 +166,10 @@ TEST_F(Authority, RecordCompetingClaimsAndDelayedClose)
     EXPECT_TRUE(room.state().value(u"ready").toArray() == QJsonArray{u"guest"_s});
     const auto path = qEnvironmentVariable("CINES_SEAT_TRACE");
     if (!path.isEmpty()) {
-        QSaveFile file(path);
-        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
-        ASSERT_EQ(file.write(trace), trace.size());
-        ASSERT_TRUE(file.commit());
+        QSaveFile traceFile(path);
+        ASSERT_TRUE(traceFile.open(QIODevice::WriteOnly));
+        ASSERT_EQ(traceFile.write(trace), trace.size());
+        ASSERT_TRUE(traceFile.commit());
     }
 }
 TEST_F(Authority, InvitationExpiresAtBoundary)

@@ -1,3 +1,17 @@
+import {
+  action,
+  alertUser,
+  button,
+  close,
+  confirmAction,
+  dialog,
+  element,
+  input,
+  options,
+  select,
+  sheet,
+} from "./dialog";
+import { historyDialog } from "./recent";
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
 import { Board, piece } from "./board";
@@ -6,7 +20,8 @@ import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
 import { Session, profile } from "./session";
 import { parseInvite, takeInvitation, site } from "./invitations";
-import { Search, levels, validOpponent, type Opponent } from "./opponent";
+import { Search, levels } from "./opponent";
+import { newGame, restore, save, type LocalGame } from "./games";
 import {
   native,
   canShare,
@@ -16,113 +31,102 @@ import {
   share,
 } from "./platform";
 declare const RANKED: boolean;
-const element = (id: string) => document.getElementById(id)!;
-const button = (id: string) => element(id) as HTMLButtonElement;
-const sheet = element("sheet") as HTMLDialogElement;
-const options = element("options");
 const status = element("status");
-const alertUser = (message: string) => {
-  element("notice").textContent = message;
-};
-const saved = "cines.game.v1";
+let game = newGame();
 let rules: Rules, board: Board;
-let local: string[] = [],
-  flipped = false,
+let flipped = false,
   offer = false,
   playerKey = "";
-let opponent: Opponent | undefined;
 const search = new Search();
 let session: Session | undefined;
 let current = "";
-let promotion = "";
-const close = () => {
-  sheet.close();
-  options.replaceChildren();
-  promotion = "";
-};
-function dialog(title: string, text = "") {
-  close();
-  element("title").textContent = title;
-  if (text) {
-    const p = document.createElement("p");
-    p.textContent = text;
-    options.append(p);
-  }
-  sheet.showModal();
-}
-function action(
-  text: string,
-  run: () => void,
-  kind = "",
-  parent: HTMLElement = options,
-) {
-  const b = document.createElement("button");
-  b.textContent = text;
-  b.className = kind;
-  b.onclick = run;
-  parent.append(b);
-  return b;
-}
-function input(label: string, value = "", readonly = false) {
-  const title = document.createElement("label");
-  title.textContent = label;
-  const t = document.createElement("textarea");
-  t.value = value;
-  t.readOnly = readonly;
-  t.autocomplete = "off";
-  t.spellcheck = false;
-  t.autocapitalize = "off";
-  t.onfocus = () => {
-    if (readonly) t.select();
-  };
-  title.append(t);
-  options.append(title);
-  return t;
-}
-function select(label: string, values: string[]) {
-  const title = document.createElement("label");
-  title.textContent = label;
-  const select = document.createElement("select");
-  for (const value of values) select.append(new Option(value));
-  title.append(select);
-  options.append(title);
-  return select;
-}
-function confirmAction(
-  title: string,
-  description: string,
-  label: string,
-  accept: () => void,
-) {
-  dialog(title, description);
-  action("Keep playing", close);
-  action(
-    label,
-    () => {
-      close();
-      accept();
-    },
-    "danger",
-  );
-}
+let unsaved = false;
 function store() {
   try {
-    localStorage.setItem(
-      saved,
-      JSON.stringify(opponent ? { moves: local, opponent } : local),
-    );
+    save(game, rules);
+    unsaved = false;
+    alertUser("");
   } catch {
+    unsaved = true;
     alertUser("Storage unavailable. Save a PGN before closing.");
   }
+}
+
+function switchGame(next: LocalGame, discard = false) {
+  if (session) return;
+  if (!discard && unsaved && (game.moves.length || game.finish)) {
+    confirmAction(
+      "Replace unsaved game?",
+      "This device could not save the game. Save a PGN first to keep a copy.",
+      "Replace game",
+      () => switchGame(next, true),
+    );
+    return;
+  }
+  if (!rules.load(next.moves)) {
+    rules.load(game.moves);
+    dialog(
+      "Cannot open game",
+      "The saved moves are invalid. Your board is unchanged.",
+    );
+    return;
+  }
+  search.cancel();
+  game = next;
+  store();
+  leave();
+}
+
+function tools() {
+  if (session) return;
+  dialog("Game tools");
+  action("Recent games", () => historyDialog(game, switchGame), "primary");
+  if (game.result !== "*") return;
+  const white = game.moves.length % 2 === 0;
+  if (game.opponent && game.opponent.humanWhite !== white) return;
+  const player = white ? "White" : "Black";
+  const other = white ? "Black" : "White";
+  const finish = (reason: "accepted" | "resign") => {
+    game.finish = reason;
+    store();
+    render();
+  };
+  if (!game.opponent)
+    action("Offer draw", () => {
+      dialog(
+        "Draw offer",
+        player + " offers a draw. Does " + other + " accept?",
+      );
+      action("Decline", close);
+      action(
+        "Accept draw",
+        () => {
+          close();
+          finish("accepted");
+        },
+        "primary",
+      );
+    });
+  action(
+    "Resign",
+    () =>
+      confirmAction(
+        "Resign as " + player + "?",
+        other + " will win.",
+        "Resign",
+        () => finish("resign"),
+      ),
+    "danger",
+  );
 }
 function leave() {
   session?.stop(true);
   session = undefined;
-  flipped = opponent?.humanWhite === false;
+  flipped = game.opponent?.humanWhite === false;
   offer = false;
   current = "";
   close();
-  rules.load(local);
+  rules.load(game.moves);
   render();
 }
 function start(setup: (s: Session) => void) {
@@ -138,26 +142,26 @@ function start(setup: (s: Session) => void) {
 function computer() {
   dialog(
     "Play computer",
-    local.length
-      ? "Starting a game replaces the current local game. Save a PGN first to keep a copy."
+    game.moves.length
+      ? "You can return to this game in More → Recent games. Save a PGN for a separate copy."
       : "Play offline at your own pace. You can undo a turn.",
   );
   const side = chooseSide(
     options,
-    opponent?.humanWhite === false ? "Black" : "White",
+    game.opponent?.humanWhite === false ? "Black" : "White",
   );
-  const level = chooseLevel(options, opponent?.level ?? 1);
+  const level = chooseLevel(options, game.opponent?.level ?? 1);
   action(
     "Start game",
     () => {
-      search.cancel();
-      opponent = {
-        humanWhite: side() === "White",
-        level: level.valueAsNumber,
-      };
-      local = [];
-      store();
-      leave();
+      const choice = side();
+      switchGame(
+        newGame({
+          humanWhite:
+            choice === "Random" ? Math.random() < 0.5 : choice === "White",
+          level: level.valueAsNumber,
+        }),
+      );
     },
     "primary",
   );
@@ -169,7 +173,7 @@ function create() {
       new URL(site).host +
       ". Keep this window open. Your local game stays on this device.",
   );
-  const side = chooseSide(options, "White", true);
+  const side = chooseSide(options, "White");
   const control = select("Time per player", [
     "No clock",
     "5 minutes + 3 seconds",
@@ -328,8 +332,14 @@ function leavePrompt() {
   );
 }
 function localMove(uci: string) {
-  if (session || !rules.load([...local, uci])) return false;
-  local.push(uci);
+  if (
+    session ||
+    game.result !== "*" ||
+    game.moves.length >= maxMoves ||
+    !rules.load([...game.moves, uci])
+  )
+    return false;
+  game.moves.push(uci);
   feedback();
   store();
   render();
@@ -343,7 +353,10 @@ function move(choices: string[]) {
       offer = false;
       return;
     }
-    if (!opponent || opponent.humanWhite === (local.length % 2 === 0))
+    if (
+      !game.opponent ||
+      game.opponent.humanWhite === (game.moves.length % 2 === 0)
+    )
       localMove(uci);
   };
   if (choices.length === 1) {
@@ -351,7 +364,7 @@ function move(choices: string[]) {
     return;
   }
   dialog("Promote pawn");
-  promotion = current;
+  sheet.dataset.promotion = current;
   const row = document.createElement("div");
   row.className = "row";
   options.append(row);
@@ -416,17 +429,19 @@ function score() {
   if (atBottom) list.scrollTop = list.scrollHeight;
 }
 function render() {
+  const { moves: local, opponent } = game;
   const net = session,
     s = net?.state;
   const moves = net ? (s?.moves ?? []) : local;
   const rev = (s?.game ?? "local") + "-" + moves.length;
+  const promotion = sheet.dataset.promotion;
   if (promotion && (promotion !== rev || (net && !net.canPlay))) close();
   if (s && current.split("-")[0] !== s.game) flipped = s.white !== net?.seat;
   if (s && current !== rev && moves.length) feedback();
   current = rev;
   const white = moves.length % 2 === 0,
     mine = s?.white === net?.seat;
-  const result = s?.result ?? rules.result;
+  const result = net ? (s?.result ?? rules.result) : game.result;
   const ended = result !== "*" || s?.phase === "final" || s?.phase === "closed";
   const localTurn = (white ? "White" : "Black") + " to move";
   const check = rules.check ? " · Check" : "";
@@ -532,14 +547,17 @@ function render() {
       );
       control("Pass and play", () => {
         search.cancel();
-        opponent = undefined;
+        game.opponent = undefined;
         store();
         render();
       });
     }
   } else {
     if (opponent && !ended) title = "Your turn" + check;
-    if (!opponent || ended || !local.length) {
+    if (ended) {
+      control("Rematch", () => switchGame(newGame(opponent)), "primary");
+      control("Invite a friend", create);
+    } else if (!opponent || !local.length) {
       control(
         opponent ? "Change settings" : "Play computer",
         computer,
@@ -560,12 +578,13 @@ function render() {
             : s?.phase === "closed"
               ? "Room closed"
               : "Game stopped";
+    const cause = net ? s?.reason : game.finish;
     const reason =
-      s?.reason === "flag"
+      cause === "flag"
         ? "Time expired"
-        : s?.reason === "resign"
+        : cause === "resign"
           ? "Resignation"
-          : s?.reason === "accepted"
+          : cause === "accepted"
             ? "Draw agreed"
             : rules.check && result !== "*"
               ? "Checkmate"
@@ -593,10 +612,12 @@ function render() {
   button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
   button("online").disabled = false;
   button("new").hidden = !!net;
-  button("undo").hidden = !!net;
+  button("undo").hidden = button("more").hidden = !!net;
   button("undo").disabled =
-    local.length <= (opponent?.humanWhite === false ? 1 : 0);
-  button("export").disabled = net ? s?.phase !== "final" : !local.length;
+    !!game.finish || local.length <= (opponent?.humanWhite === false ? 1 : 0);
+  button("export").disabled = net
+    ? s?.phase !== "final"
+    : !local.length && !ended;
   const balance = rules.materialBalance;
   for (const [key, color] of [
     ["top", flipped],
@@ -657,15 +678,9 @@ async function main() {
   const bytes = await fetch(rulesUrl).then((r) => r.arrayBuffer());
   rules = new Rules(await WebAssembly.compile(bytes));
   try {
-    const data = JSON.parse(localStorage.getItem(saved) ?? "[]");
-    const list = Array.isArray(data) ? data : data.moves;
-    if (!Array.isArray(list) || list.length > maxMoves || !rules.load(list))
-      throw Error();
-    local = list;
-    if (validOpponent(data.opponent)) {
-      opponent = data.opponent;
-      flipped = !data.opponent.humanWhite;
-    }
+    game = restore(rules);
+    flipped = game.opponent?.humanWhite === false;
+    if (!game.updated && game.moves.length) store();
   } catch {
     rules.load([]);
     alertUser("Could not restore the local game.");
@@ -674,28 +689,18 @@ async function main() {
   button("close").onclick = close;
   sheet.oncancel = close;
   button("online").onclick = () => (session ? leavePrompt() : join());
+  button("more").onclick = tools;
   button("new").onclick = () => {
-    const reset = () => {
-      search.cancel();
-      opponent = undefined;
-      local = [];
-      store();
-      leave();
-    };
-    if (opponent || !local.length) {
-      dialog(
-        "New game",
-        local.length
-          ? "A new local game replaces this one. Save a PGN first to keep a copy."
-          : "",
-      );
+    const reset = () => switchGame(newGame());
+    if (game.opponent || !game.moves.length) {
+      dialog("New game");
       action("Play computer", computer, "primary");
       action("Pass and play", reset);
       action("Invite a friend", create);
     } else
       confirmAction(
         "Start a new game?",
-        "Save the current game as PGN first if you want to keep it.",
+        "You can return to this game in More → Recent games.",
         "New game",
         reset,
       );
@@ -703,10 +708,13 @@ async function main() {
   button("undo").onclick = () => {
     if (!session && !button("undo").disabled) {
       search.cancel();
-      if (opponent && opponent.humanWhite === (local.length % 2 === 0))
-        local.pop();
-      local.pop();
-      rules.load(local);
+      if (
+        game.opponent &&
+        game.opponent.humanWhite === (game.moves.length % 2 === 0)
+      )
+        game.moves.pop();
+      game.moves.pop();
+      rules.load(game.moves);
       store();
       render();
     }
@@ -716,9 +724,9 @@ async function main() {
     render();
   };
   button("export").onclick = () => {
-    void exportPgn(rules.pgn(session?.state?.result)).catch(() =>
-      alertUser("Export cancelled."),
-    );
+    void exportPgn(
+      rules.pgn(session ? session.state?.result : game.result),
+    ).catch(() => alertUser("Export cancelled."));
   };
   button("help").onclick = () => {
     dialog(

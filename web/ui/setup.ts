@@ -5,13 +5,8 @@ function control(id: string) {
   return template.content.firstElementChild!.cloneNode(true) as HTMLElement;
 }
 
-export function chooseSide(
-  parent: HTMLElement,
-  initial: "White" | "Black",
-  random = false,
-) {
+export function chooseSide(parent: HTMLElement, initial: "White" | "Black") {
   const picker = control("pieceChoices");
-  if (!random) picker.querySelector("label:last-child")!.remove();
   for (const input of picker.querySelectorAll("input"))
     input.checked = input.value === initial;
   parent.append(picker);

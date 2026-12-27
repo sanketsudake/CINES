@@ -324,6 +324,7 @@ async function privateGame(browser, { timed = false, phone = false } = {}) {
   await click(a, "Ready");
   await click(b, "Ready");
   await expect(a.locator("#status")).toHaveText("Your turn");
+  await expect(a.locator("#more")).toBeHidden();
   await expect(b.locator("#status")).toHaveText("Opponent’s turn");
   await checkSquares(a);
   await checkSquares(b);
@@ -427,7 +428,7 @@ test("piece toggle and four-step slider work by touch and keyboard", async ({
   const white = sides.getByRole("radio", { name: "White" });
   const black = sides.getByRole("radio", { name: "Black" });
   const slider = page.getByRole("slider", { name: "Difficulty" });
-  await expect(sides.getByRole("radio")).toHaveCount(2);
+  await expect(sides.getByRole("radio")).toHaveCount(3);
   await expect(white).toBeChecked();
   await expect(slider).toHaveAttribute("aria-valuetext", "Casual");
   await page
@@ -567,4 +568,102 @@ test("an old computer reply cannot play after undo", async ({ page }) => {
   await page.evaluate(() => window.lateReply());
   await expect(page.locator("#score")).toBeEmpty();
   await expect(page.locator("#status")).toHaveText("Your turn");
+});
+
+async function openRecent(page) {
+  await click(page, "More");
+  await click(page, "Recent games");
+}
+
+test("local results, rematch and earlier games survive a reload", async ({
+  page,
+}, info) => {
+  await load(page, 360, 740);
+  await move(page, "e2e4");
+  await click(page, "More");
+  await click(page, "Offer draw");
+  await click(page, "Decline");
+  await expect(page.locator("#status")).toHaveText("Black to move");
+  await click(page, "More");
+  await click(page, "Offer draw");
+  await click(page, "Accept draw");
+  await expect(page.locator("#details")).toHaveText("Draw agreed");
+  await page.reload();
+  await expect(page.locator("#status")).toHaveText("Draw");
+  await click(page, "Rematch");
+  await expect(page.locator("#score")).toBeEmpty();
+  await click(page, "Play computer");
+  await click(page, "Start game");
+  await click(page, "More");
+  await expect(page.getByText("Offer draw")).toHaveCount(0);
+  await click(page, "Resign");
+  await click(page, "Keep playing");
+  await expect(page.locator("#status")).toHaveText("Your turn");
+  await click(page, "More");
+  await click(page, "Resign");
+  await press(
+    page.locator("dialog").getByRole("button", { name: "Resign", exact: true }),
+  );
+  await expect(page.locator("#status")).toHaveText("Black wins");
+  await expect(page.locator("#details")).toHaveText("Resignation");
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.reload();
+  await openRecent(page);
+  await expect(page.locator("#options")).toContainText(
+    "you won 0, drew 0 and lost 1",
+  );
+  const rows = page.locator(".recent button");
+  await expect(rows).toHaveCount(2);
+  await page
+    .locator("dialog")
+    .screenshot({ path: info.outputPath("recent.png") });
+  await press(rows.filter({ hasText: "e4" }));
+  await expect(page.locator("#status")).toHaveText("Draw");
+  await expect(page.locator("#score")).toContainText("e4");
+  await openRecent(page);
+  await click(page, "Clear history");
+  await click(page, "Clear history");
+  await openRecent(page);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("e4");
+});
+
+test("different continuations in two tabs remain available", async ({
+  page,
+  context,
+}) => {
+  await load(page);
+  await move(page, "e2e4");
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(other.locator("#status")).toHaveText("Black to move");
+  await move(page, "e7e5");
+  await move(other, "c7c5");
+  await openRecent(other);
+  await expect(other.locator(".recent button")).toHaveCount(2);
+  await press(other.locator(".recent button").filter({ hasText: "e4 e5" }));
+  await expect(other.locator("#score")).toContainText("e5");
+  await other.reload();
+  await openRecent(other);
+  await expect(other.locator(".recent button")).toHaveCount(2);
+  await expect(other.locator(".recent")).toContainText("e4 c5");
+  await other.close();
+});
+
+test("a full local store warns before discarding an unsaved game", async ({
+  page,
+}) => {
+  await load(page);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error("Storage full");
+    };
+  });
+  await move(page, "d2d4");
+  await expect(page.locator("#notice")).toContainText("Storage unavailable");
+  await click(page, "New game");
+  await press(page.locator("dialog").getByRole("button", { name: "New game" }));
+  await expect(page.locator("#title")).toHaveText("Replace unsaved game?");
+  await click(page, "Keep playing");
+  await expect(page.locator("#score")).toContainText("d4");
 });

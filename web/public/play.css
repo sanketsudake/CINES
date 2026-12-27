@@ -378,6 +378,41 @@ label {
   flex: auto;
   padding: 8px;
 }
+.toolbar:has(#more:not([hidden])) svg {
+  display: none;
+}
+#options .recent {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.recent button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  text-align: left;
+  padding: 12px 14px;
+}
+.recent button[aria-current] {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 6%, var(--surface));
+}
+.recent b {
+  color: var(--green);
+}
+.recent span {
+  grid-column: 1 / -1;
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.recent span:empty {
+  display: none;
+}
+dialog {
+  max-height: 88svh;
+  overscroll-behavior: contain;
+}
 .moves {
   padding-top: 10px;
 }

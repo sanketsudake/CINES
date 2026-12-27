@@ -3,6 +3,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import wasm from "../dist/rules.wasm";
 import {
   command,
+  leaveCode,
+  presenceProtocol,
   id,
   active,
   other,
@@ -30,6 +32,7 @@ interface Peer {
   count: number;
   window: number;
   web: boolean;
+  presence: boolean;
   room?: string;
   seat?: Seat;
   ticket?: Ticket;
@@ -52,6 +55,7 @@ export default {
     const url = new URL(req.url),
       h = req.headers,
       origin = h.get("Origin");
+    const protocol = h.get("Sec-WebSocket-Protocol");
     const desktop = url.pathname === "/cines/v1" && origin === null;
     const web =
       url.pathname === "/cines/web/v1" &&
@@ -69,7 +73,7 @@ export default {
       h.has("Authorization") ||
       h.has("Cookie") ||
       h.get("Upgrade")?.toLowerCase() !== "websocket" ||
-      h.get("Sec-WebSocket-Protocol") !== "cines.v1"
+      (protocol !== "cines.v1" && !(web && protocol === presenceProtocol))
     )
       return new Response(null, { status: 403 });
     const source = h.get("CF-Connecting-IP") ?? "local";
@@ -134,6 +138,24 @@ export class Club extends DurableObject<Env> {
         });
     }
   }
+  // Presence is independent of chess revisions, decisions and time controls.
+  private presence(r: Room, peers = this.peers(r.state.room)) {
+    const { room, game, phase, assignment } = r.state;
+    if (!assignment || (phase !== "waiting" && phase !== "live")) return;
+    for (const ws of peers) {
+      const p = peer(ws);
+      if (!p.presence || !p.seat) continue;
+      const opponent = other(p.seat);
+      const online = peers.some((w) => peer(w).seat === opponent);
+      send(ws, {
+        v: 1,
+        type: "presence",
+        room,
+        game,
+        status: online ? "online" : r.left === opponent ? "left" : "offline",
+      });
+    }
+  }
   private schedule() {
     let due =
       this.sql
@@ -176,18 +198,23 @@ export class Club extends DurableObject<Env> {
     if (this.ctx.getWebSockets().length >= 128)
       return new Response(null, { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
+    const presence =
+      req.headers.get("Sec-WebSocket-Protocol") === presenceProtocol;
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
       until: Date.now() + 5000,
       count: 0,
       window: Date.now(),
       web: req.headers.has("Origin"),
+      presence,
     });
     this.schedule();
     return new Response(null, {
       status: 101,
       webSocket: client,
-      headers: { "Sec-WebSocket-Protocol": "cines.v1" },
+      headers: {
+        "Sec-WebSocket-Protocol": presence ? presenceProtocol : "cines.v1",
+      },
     });
   }
   private bind(ws: WebSocket, r: Room, seat: Seat, requestId: string) {
@@ -236,6 +263,7 @@ export class Club extends DurableObject<Env> {
       else if (proves(current, r.guest)) seat = "guest";
       else return false;
       s.ready = s.ready.filter((name) => name !== seat);
+      if (r.left === seat) delete r.left;
     } else return false;
     const key = hash("seat", c.nextSecret);
     if ([r.creator, r.guest, r.invite].includes(key)) return false;
@@ -244,6 +272,7 @@ export class Club extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => this.save(r));
     this.bind(ws, r, seat, c.id);
     this.publish(r);
+    this.presence(r);
     return true;
   }
   private match(ws: WebSocket, c: Command, now: number) {
@@ -351,6 +380,7 @@ export class Club extends DurableObject<Env> {
     }
     if (c.type === "sync") {
       this.publish(r, [ws]);
+      this.presence(r);
       return;
     }
     const key = c.game + p.seat + c.id;
@@ -402,17 +432,30 @@ export class Club extends DurableObject<Env> {
     this.publish(r);
     this.schedule();
   }
-  async webSocketClose(ws: WebSocket) {
+  private detach(ws: WebSocket, code?: number) {
     const p = peer(ws);
-    if (p.room && p.seat) {
-      const r = this.read(p.room);
-      if (r?.state.ready.includes(p.seat)) {
-        r.state.ready = [];
-        r.state.serial++;
-        this.save(r);
-        this.publish(r);
-      }
+    if (!p.room || !p.seat) return;
+    const remaining = this.peers(p.room).filter((w) => w !== ws);
+    // The old socket can finish closing after the seat was resumed.
+    if (remaining.some((w) => peer(w).seat === p.seat)) return;
+    const r = this.read(p.room);
+    if (!r) return;
+    if (r.state.ready.includes(p.seat)) {
+      r.state.ready = [];
+      r.state.serial++;
+      this.save(r);
+      this.publish(r, remaining);
+    } else if (p.presence && code === leaveCode && r.state.phase === "live") {
+      r.left = p.seat;
+      this.save(r);
     }
+    this.presence(r, remaining);
+  }
+  async webSocketClose(ws: WebSocket, code: number) {
+    this.detach(ws, code);
     if (ws.readyState === 2) ws.close(1000);
+  }
+  async webSocketError(ws: WebSocket) {
+    this.detach(ws);
   }
 }

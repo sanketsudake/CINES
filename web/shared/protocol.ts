@@ -1,4 +1,9 @@
 import { uci, type Result } from "./rules";
+// Only clients that negotiate this protocol receive presence frames.
+// Game messages and the native v1 protocol stay unchanged.
+export const presenceProtocol = "cines.presence.v1";
+export const leaveCode = 4001;
+export type Presence = "online" | "offline" | "left";
 export const seatNames = ["creator", "guest"] as const;
 export type Seat = (typeof seatNames)[number];
 export const other = (seat: Seat): Seat =>

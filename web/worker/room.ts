@@ -18,6 +18,7 @@ export interface Room {
   invite?: string;
   creator?: string;
   guest?: string;
+  left?: Seat;
   players?: Record<Seat, string>;
 }
 const day = 86400000;

@@ -8,10 +8,15 @@ const sockets = [];
 test.afterEach(() => {
   for (const ws of sockets.splice(0)) ws.terminate();
 });
-async function open(path = "web/v1", origin = site, headers = {}) {
+async function open(
+  path = "web/v1",
+  origin = site,
+  headers = {},
+  protocol = "cines.v1",
+) {
   const ws = new WebSocket(
     site.replace("http", "ws") + "/cines/" + path,
-    "cines.v1",
+    protocol,
     { origin, headers },
   );
   sockets.push(ws);
@@ -57,7 +62,7 @@ async function ready(a, b) {
 }
 test("desktop and browser share a game, reject a replay and rotate a seat", async () => {
   const a = await open("v1", null),
-    b = await open();
+    b = await open("web/v1", site, {}, "cines.presence.v1");
   const invite = key(),
     secret = key();
   a.send("create", {
@@ -74,6 +79,7 @@ test("desktop and browser share a game, reject a replay and rotate a seat", asyn
   thief.send("claim", { room, invite, nextSecret: key() });
   expect((await thief.take("error")).code).toBe("unavailable");
   const game = await ready(a, b);
+  expect((await b.take("presence")).status).toBe("online");
   const move = { ...game, base: 0, uci: "e2e4", offer: true };
   b.send("move", move);
   expect((await b.take("error")).code).toBe("illegal");
@@ -87,6 +93,9 @@ test("desktop and browser share a game, reject a replay and rotate a seat", asyn
   const resume = await open();
   resume.send("resume", { room, secret, nextSecret: key() });
   expect((await resume.take("state")).moves).toEqual(["e2e4"]);
+  expect((await b.take("presence")).status).toBe("online");
+  b.send("sync", game);
+  expect((await b.take("presence")).status).toBe("online");
   const stale = await open();
   stale.send("resume", { room, secret, nextSecret: key() });
   expect((await stale.take("error")).code).toBe("unavailable");
@@ -100,6 +109,7 @@ test("foreign origins, desktop origins, cookie authentication and URL data fail 
     () => open("web/v1", site, { Cookie: "session=example" }),
     () => open("web/v1?join=1"),
     () => open("web/v1", null),
+    () => open("v1", null, {}, "cines.presence.v1"),
   ])
     await expect(req()).rejects.toThrow(/403/);
 });

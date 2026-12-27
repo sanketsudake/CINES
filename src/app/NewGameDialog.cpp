@@ -1,4 +1,5 @@
 #include "NewGameDialog.hpp"
+#include "PieceChoice.hpp"
 
 #include <QComboBox>
 #include <QDialog>
@@ -7,8 +8,8 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QRandomGenerator>
 #include <QSettings>
+#include <QSlider>
 #include <QSpinBox>
 
 #include <array>
@@ -41,16 +42,34 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
     mode->addItems({QObject::tr("Two players"), QObject::tr("Computer")});
     mode->setCurrentIndex(current.computer ? 1 : 0);
     form->addRow(QObject::tr("Opponent"), mode);
-    auto* color = new QComboBox;
-    color->addItems({QObject::tr("White"), QObject::tr("Black"), QObject::tr("Random")});
-    color->setCurrentIndex(current.computer == chess::Color::White ? 1 : 0);
+    auto* color = new PieceChoice(
+        current.computer == chess::Color::White ? PieceChoice::Black : PieceChoice::White, true);
     form->addRow(QObject::tr("Play as"), color);
-    auto* strength = new QComboBox;
-    for (const auto level : {Level::Beginner, Level::Casual, Level::Intermediate, Level::Advanced}) {
-        strength->addItem(levelName(level));
-    }
-    strength->setCurrentIndex(static_cast<int>(current.level));
-    form->addRow(QObject::tr("Difficulty"), strength);
+    auto* difficulty = new QWidget;
+    auto* row = new QHBoxLayout(difficulty);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto* strength = new QSlider(Qt::Horizontal);
+    strength->setAccessibleName(QObject::tr("Difficulty"));
+    strength->setRange(static_cast<int>(Level::Beginner), static_cast<int>(Level::Advanced));
+    strength->setTickInterval(1);
+    strength->setPageStep(1);
+    strength->setTickPosition(QSlider::TicksBelow);
+    strength->setMinimumWidth(138);
+    auto* name = new QLabel;
+    for (int i = strength->minimum(); i <= strength->maximum(); ++i)
+        name->setMinimumWidth(qMax(
+            name->minimumWidth(), name->fontMetrics().horizontalAdvance(levelName(static_cast<Level>(i)))));
+    const auto showLevel = [strength, name](int value) {
+        const auto text = levelName(static_cast<Level>(value));
+        name->setText(text);
+        strength->setAccessibleDescription(text);
+    };
+    strength->setValue(static_cast<int>(current.level));
+    showLevel(strength->value());
+    QObject::connect(strength, &QSlider::valueChanged, name, showLevel);
+    row->addWidget(strength, 1);
+    row->addWidget(name);
+    form->addRow(QObject::tr("Difficulty"), difficulty);
     auto* engine = new QComboBox;
     engine->addItem(QObject::tr("Built-in"));
     const QString key = QStringLiteral("engine/stockfish");
@@ -77,7 +96,7 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
     });
     auto toggle = [=](int index) {
         form->setRowVisible(color, index == 1);
-        form->setRowVisible(strength, index == 1);
+        form->setRowVisible(difficulty, index == 1);
         form->setRowVisible(engine, index == 1);
         form->setRowVisible(browse, index == 1);
         form->parentWidget()->adjustSize();
@@ -141,10 +160,8 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
         options.increment = increments[preset];
     }
     if (mode->currentIndex() == 1) {
-        const int choice
-            = color->currentIndex() == 2 ? QRandomGenerator::global()->bounded(2) : color->currentIndex();
-        options.computer = choice == 0 ? chess::Color::Black : chess::Color::White;
-        options.level = static_cast<Level>(strength->currentIndex());
+        options.computer = color->playAsWhite() ? chess::Color::Black : chess::Color::White;
+        options.level = static_cast<Level>(strength->value());
         options.stockfish = engine->currentData().toString();
         if (!options.stockfish.isEmpty())
             QSettings().setValue(key, options.stockfish);

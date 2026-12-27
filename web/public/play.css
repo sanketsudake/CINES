@@ -205,7 +205,9 @@ time {
 }
 #board {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  /* Native button content must never change the dimensions of a rank or file. */
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
   aspect-ratio: 1;
   background: var(--light);
   border-radius: 12px;
@@ -219,6 +221,8 @@ time {
   container-type: inline-size;
 }
 .cell {
+  appearance: none;
+  min-width: 0;
   padding: 0;
   border: 0;
   border-radius: 0;

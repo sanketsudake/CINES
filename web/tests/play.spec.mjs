@@ -84,8 +84,51 @@ test("promotion, underpromotion and game over", async ({ page }) => {
   await expect(page.locator("#status")).toHaveText("Black wins");
   await expect(page.locator("#details")).toHaveText("Checkmate");
 });
-async function privateGame(browser, timed = false) {
-  const a = await browser.newPage(),
+// Safari can give individual rows extra height even when the outer board is square.
+async function checkSquares(page) {
+  const metrics = await page.locator("#board").evaluate((board) => {
+    const box = board.getBoundingClientRect();
+    const size = box.width / 8;
+    const cells = Array.from(board.querySelectorAll(".cell"), (cell, i) => {
+      const rect = cell.getBoundingClientRect();
+      return Math.max(
+        Math.abs(rect.width - size),
+        Math.abs(rect.height - size),
+        Math.abs(rect.left - box.left - (i % 8) * size),
+        Math.abs(rect.top - box.top - Math.floor(i / 8) * size),
+      );
+    });
+    return {
+      size,
+      count: cells.length,
+      error: Math.max(Math.abs(box.height - box.width), ...cells),
+    };
+  });
+  expect(metrics.count).toBe(64);
+  expect(metrics.size).toBeGreaterThan(0);
+  expect(metrics.error).toBeLessThanOrEqual(1);
+}
+
+test("ranks stay equal when two squares have intrinsic content", async ({
+  page,
+}) => {
+  await load(page);
+  await page.locator("#board").evaluate((board) => {
+    // Simulate a square of in-flow content in ranks 5 and 1 on a 390px phone.
+    for (const index of [24, 56]) {
+      const item = document.createElement("i");
+      item.style.display = "block";
+      item.style.height = board.getBoundingClientRect().width / 8 + "px";
+      board.children[index].append(item);
+    }
+  });
+  await checkSquares(page);
+});
+
+async function privateGame(browser, { timed = false, phone = false } = {}) {
+  const a = await browser.newPage(
+      phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {},
+    ),
     b = await browser.newPage();
   await b.addInitScript(() => {
     const WebSocketImpl = window.WebSocket;
@@ -112,7 +155,9 @@ async function privateGame(browser, timed = false) {
       },
     });
   });
-  await load(a, 1280, 800);
+  if (phone) await load(a);
+  else await load(a, 1280, 800);
+  await checkSquares(a);
   await b.setViewportSize({ width: 390, height: 844 });
   await move(a, "d2d4");
   await expect(a.getByText("Rated game")).toHaveCount(0);
@@ -125,11 +170,23 @@ async function privateGame(browser, timed = false) {
   await expect(a.locator("#status")).toHaveText("Waiting for a friend", {
     timeout: 10000,
   });
+  await checkSquares(a);
   await click(a, "Copy link");
   await expect(a.locator("#shareStatus")).toContainText("Link copied");
   const link = await a.evaluate(() => window.copied);
   expect(link.startsWith(new URL(a.url()).origin + "/#join=")).toBe(true);
   await click(a, "Share link");
+  await checkSquares(a);
+  if (phone) {
+    for (const [width, height] of [
+      [844, 390],
+      [390, 710],
+      [390, 844],
+    ]) {
+      await a.setViewportSize({ width, height });
+      await checkSquares(a);
+    }
+  }
   expect(await a.evaluate(() => window.shared === window.copied)).toBe(true);
   if (timed) {
     await a.evaluate(() => {
@@ -189,13 +246,15 @@ async function privateGame(browser, timed = false) {
   await click(b, "Ready");
   await expect(a.locator("#status")).toHaveText("Your turn");
   await expect(b.locator("#status")).toHaveText("Opponent’s turn");
+  await checkSquares(a);
+  await checkSquares(b);
   return { a, b };
 }
 
 test("White sees a notice when Black closes the private window", async ({
   browser,
 }) => {
-  const { a, b } = await privateGame(browser);
+  const { a, b } = await privateGame(browser, { phone: true });
   await b.context().close();
   await expect(
     a.getByRole("status").filter({ hasText: "Opponent disconnected" }),
@@ -226,7 +285,7 @@ test("White sees when Black confirms Leave room", async ({ browser }) => {
 test("Black sees that the clock continues after White leaves", async ({
   browser,
 }) => {
-  const { a, b } = await privateGame(browser, true);
+  const { a, b } = await privateGame(browser, { timed: true });
   await a.context().close();
   await expect(b.locator("#presence")).toContainText(
     "The clock is still running.",

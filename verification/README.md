@@ -14,12 +14,14 @@ This directory contains a TLA+ model, nine Qt event traces, a recorder and appli
 
 Use Java 21, Python 3.10 or newer and the [official TLC 1.8.0 jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0).
 Run commands from the repository root.
+The [checksum](tla2tools.sha256) pins the build from [TLA+ revision 52a6ba2](https://github.com/tlaplus/tlaplus/commit/52a6ba2d8259ab43c365cc525d4f36e4da2986c9).
+Move any previous download aside before you fetch this build.
 Set TLA2TOOLS to the downloaded jar or put it in build/specular as shown below.
 
 ```sh
 mkdir -p build/specular
 gh release download v1.8.0 -R tlaplus/tlaplus --pattern tla2tools.jar -D build/specular
-echo '9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1  build/specular/tla2tools.jar' | shasum -a 256 -c -
+shasum -a 256 -c verification/tla2tools.sha256
 python3 verification/check.py --samples
 ```
 

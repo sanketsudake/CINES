@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 SPEC = HERE / "spec"
 OUT = SPEC / "output"
 JAR = Path(os.environ.get("TLA2TOOLS", HERE.parents[1] / "build/specular/tla2tools.jar")).resolve()
-SHA256 = "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1"
+SHA256 = (HERE.parent / "tla2tools.sha256").read_text(encoding="ascii").split()[0]
 
 # Each control changes one decision in an isolated copy. Only the named
 # violation counts. A timeout, parser error or another property cannot pass.

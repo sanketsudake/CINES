@@ -163,7 +163,7 @@ jobs:
           mkdir -p build/specular
           curl -fsSL --retry 3 -o build/specular/tla2tools.jar \
             https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-          echo '9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1  build/specular/tla2tools.jar' | sha256sum -c -
+          sha256sum -c verification/tla2tools.sha256
           build/ci/tests/network_test --gtest_filter='Loopback.RecordAgreedGame:Authority.RecordCompetingClaimsAndDelayedClose'
           python3 -B verification/multiplayer/test_wire.py -v
           python3 -B verification/multiplayer/check.py --controls

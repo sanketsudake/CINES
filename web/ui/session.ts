@@ -1,5 +1,8 @@
 import {
   active,
+  presenceProtocol,
+  leaveCode,
+  type Presence,
   hex,
   id,
   seatNames,
@@ -42,6 +45,7 @@ export class Session {
   private measured = 0;
   private left = 0;
   pending?: Intent;
+  opponent: Presence = "online";
   message = "Connecting…";
   ranked = false;
   constructor(
@@ -106,11 +110,17 @@ export class Session {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.socket?.close(), ms);
   }
-  stop() {
+  stop(leaving = false) {
     this.stopped = true;
     this.synced = false;
     clearTimeout(this.timer);
-    this.socket?.close();
+    if (
+      leaving &&
+      this.state?.phase === "live" &&
+      this.socket?.readyState === WebSocket.OPEN
+    )
+      this.socket.close(leaveCode);
+    else this.socket?.close();
     this.socket = undefined;
     this.secret = this.fallback = this.invite = "";
   }
@@ -137,7 +147,7 @@ export class Session {
     this.connect({ type: "resume", room: this.room, secret: this.secret });
   }
   private connect(login: { type: string; [key: string]: unknown }) {
-    const ws = (this.socket = new WebSocket(url, "cines.v1"));
+    const ws = (this.socket = new WebSocket(url, presenceProtocol));
     const token = id(),
       proposed = id(32);
     let bound = false,
@@ -145,7 +155,7 @@ export class Session {
     this.watchdog();
     ws.onopen = () => {
       if (this.socket !== ws) return;
-      if (ws.protocol !== "cines.v1" || ws.url !== url) {
+      if (ws.protocol !== presenceProtocol || ws.url !== url) {
         this.fail("Unexpected server.");
         return;
       }
@@ -207,6 +217,19 @@ export class Session {
         }
         if (m.room !== this.room) throw Error();
         const prev = this.state;
+        if (m.type === "presence") {
+          if (
+            !prev ||
+            m.game !== prev.game ||
+            !["online", "offline", "left"].includes(m.status)
+          )
+            throw Error();
+          if (this.opponent !== m.status) {
+            this.opponent = m.status;
+            this.update();
+          }
+          return;
+        }
         if (
           m.type === "receipt" &&
           m.id === this.pending?.id &&
@@ -247,6 +270,7 @@ export class Session {
         if (!this.pending) clearTimeout(this.timer);
         if (m.game !== prev?.game) {
           this.approved = this.voted = false;
+          this.opponent = "online";
         }
         if (m.assignment) this.invite = "";
         if (
@@ -291,6 +315,7 @@ export class Session {
         this.fallback = this.secret;
         this.secret = proposed;
       }
+      this.opponent = "online";
       this.message = "Reconnecting…";
       this.update();
       this.timer = window.setTimeout(

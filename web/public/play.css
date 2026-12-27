@@ -171,6 +171,12 @@ main {
   background: #273534;
   border: 1px solid #233631;
 }
+.player.absent strong {
+  color: #834703;
+}
+.player.absent.active strong:after {
+  background: currentColor;
+}
 .player.white strong:before {
   background: #fffdf3;
   border-color: #98a49b;
@@ -300,6 +306,16 @@ label {
   font-size: 15px;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+#presence:not(:empty) {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid #ad6813;
+  border-radius: 4px 10px 10px 4px;
+  background: #fff1d6;
+  color: #613c0f;
+  font-size: 15px;
+  line-height: 1.45;
 }
 #details:not(:empty),
 #actions:not(:empty) {

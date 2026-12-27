@@ -81,9 +81,7 @@ test("promotion, underpromotion and game over", async ({ page }) => {
   await expect(page.locator("#status")).toHaveText("Black wins");
   await expect(page.locator("#details")).toHaveText("Checkmate");
 });
-test("two screens pair, reconnect, agree a draw and swap colours", async ({
-  browser,
-}) => {
+async function privateGame(browser, timed = false) {
   const a = await browser.newPage(),
     b = await browser.newPage();
   await b.addInitScript(() => {
@@ -102,6 +100,10 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await click(a, "Play online");
   await expect(a.getByText("Rated game")).toHaveCount(0);
   await click(a, "Invite a friend");
+  if (timed)
+    await a
+      .getByLabel("Time per player")
+      .selectOption({ label: "5 minutes + 3 seconds" });
   await click(a, "Create room");
   await expect(a.locator("#status")).toHaveText("Waiting for a friend", {
     timeout: 10000,
@@ -121,13 +123,70 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await click(a, "Ready");
   await click(b, "Ready");
   await expect(a.locator("#status")).toHaveText("Your turn");
+  await expect(b.locator("#status")).toHaveText("Opponent’s turn");
+  return { a, b };
+}
+
+test("White sees a notice when Black closes the private window", async ({
+  browser,
+}) => {
+  const { a, b } = await privateGame(browser);
+  await b.context().close();
+  await expect(
+    a.getByRole("status").filter({ hasText: "Opponent disconnected" }),
+  ).toBeVisible();
+  await expect(a.locator("#status")).toHaveText("Your turn");
+  await move(a, "e2e4");
+  await expect(a.locator("#status")).toHaveText("Opponent’s turn");
+  await expect(a.locator("#presence")).toContainText("Opponent disconnected");
+  await expect(a.locator("#top strong")).toHaveText("Black · Disconnected");
+  await a.close();
+});
+
+test("White sees when Black confirms Leave room", async ({ browser }) => {
+  const { a, b } = await privateGame(browser);
+  await click(b, "Leave room");
+  await press(
+    b
+      .locator("dialog")
+      .getByRole("button", { name: "Leave room", exact: true }),
+  );
+  await expect(a.locator("#presence")).toContainText("Opponent left the room");
+  await expect(b.locator("#mode")).toHaveText("Pass and play");
+  await expect(a.locator("#status")).toHaveText("Your turn");
+  await a.close();
+  await b.close();
+});
+
+test("Black sees that the clock continues after White leaves", async ({
+  browser,
+}) => {
+  const { a, b } = await privateGame(browser, true);
+  await a.context().close();
+  await expect(b.locator("#presence")).toContainText(
+    "The clock is still running.",
+  );
+  await expect(b.locator("#top strong")).toHaveText("White · Disconnected");
+  await click(b, "Flip");
+  await expect(b.locator("#bottom strong")).toHaveText("White · Disconnected");
+  await expect(b.locator("#bottom time")).not.toHaveText("5:00");
+  await b.close();
+});
+test("two screens pair, reconnect, agree a draw and swap colours", async ({
+  browser,
+}) => {
+  const { a, b } = await privateGame(browser);
   await b.evaluate(() => window.disconnectSeat());
   await expect(b.locator("#status")).toHaveText("Reconnecting…");
+  await expect(a.locator("#presence")).toContainText("Opponent disconnected");
   await move(a, "e2e4");
   await expect(b.locator("#status")).toHaveText("Your turn", {
     timeout: 10000,
   });
   await expect(b.locator("#score")).toContainText("e4");
+  await expect(a.locator("#presence")).toBeEmpty();
+  await expect(a.locator("#top strong")).toHaveText("Black");
+
   await click(b, "Offer draw");
   await move(b, "e7e5");
   await click(a, "Accept draw");

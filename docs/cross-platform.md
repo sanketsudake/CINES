@@ -32,6 +32,11 @@ The [design decisions](2.x-decisions.md) and [desktop release checks](../verific
    Reconnection rotates the seat credential.
    Refreshing or closing the tab discards the credential.
    The server clock runs while a player is away.
+   The web board shows **Opponent disconnected** when the server detects a lost connection.
+   The message clears when the player returns.
+   **Opponent left the room** means the other player confirmed **Leave room**.
+   Leaving does not count as a resignation.
+   Either player can leave an untimed room without a result.
 6. Save a completed game before a rematch.
    A rematch swaps colours.
    Both players must confirm the new seats.
@@ -74,6 +79,7 @@ npm run dev
 
 Open `http://127.0.0.1:8787/`.
 The local emulator uses its own SQLite store.
+Stop the local development server before running the tests so they can start with separate room stores and rate counters.
 The local server accepts test matches so that integration tests can verify duplicate submissions and score changes.
 Use `CINES_RANKED=on npm run build` only to exercise the local rating controls.
 Generate two different player keys in separate browser profiles.
@@ -105,7 +111,10 @@ Do not change the wildcard or the root domain.
 - The native path is `/cines/v1` without an Origin header.
   The web path is `/cines/web/v1`.
   It checks the configured site and both native web view origins.
-  Both paths use `cines.v1`.
+  Both paths accept `cines.v1`.
+  The updated web board requests `cines.presence.v1` to receive connection notices for its own room and game.
+  A confirmed departure sends WebSocket close code 4001.
+  Connection notices leave chess moves, clocks, scores and revisions unchanged.
   TLS ends at Cloudflare.
   Socket upgrades and frame handling at this boundary differ from the Qt server.
 - The Worker applies an admission limit of 20 upgrades per source per minute at the edge.

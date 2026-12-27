@@ -99,7 +99,7 @@ function store() {
   }
 }
 function leave() {
-  session?.stop();
+  session?.stop(true);
   session = undefined;
   flipped = offer = false;
   current = "";
@@ -259,7 +259,9 @@ function leavePrompt() {
   }
   confirmAction(
     "Leave the room?",
-    "You will lose your seat. The game clock will continue. You can resign on your turn.",
+    "You will lose your seat. " +
+      (s.initialMs ? "The clock will continue. " : "") +
+      "You can resign on your turn.",
     "Leave room",
     leave,
   );
@@ -448,6 +450,15 @@ function render() {
     details = [reason, details].filter(Boolean).join(" · ");
   }
   if (status.textContent !== title) status.textContent = title;
+  const away = net && !net.ended && s && !ended && net.opponent !== "online";
+  const presence = away
+    ? (net.opponent === "left"
+        ? "Opponent left the room."
+        : "Opponent disconnected. They may reconnect.") +
+      (s.phase === "live" && s.initialMs ? " The clock is still running." : "")
+    : "";
+  if (element("presence").textContent !== presence)
+    element("presence").textContent = presence;
   element("details").textContent = details;
   element("mode").textContent = net
     ? net.ranked
@@ -473,8 +484,14 @@ function render() {
       (color === white && !ended && (!net || s?.phase === "live")
         ? " active"
         : "");
-    el.querySelector("strong")!.textContent =
+    const label = el.querySelector("strong")!;
+    label.textContent =
       (color ? "White" : "Black") + (s && color === mine ? " · You" : "");
+    if (away && color !== mine) {
+      label.textContent +=
+        net.opponent === "left" ? " · Left" : " · Disconnected";
+      el.classList.add("absent");
+    }
   }
   board.update(
     rules,

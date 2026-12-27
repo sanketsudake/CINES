@@ -1,6 +1,7 @@
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
 import { Board, piece } from "./board";
+import { showCaptures } from "./captures";
 import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
 import { Session, profile } from "./session";
@@ -596,6 +597,7 @@ function render() {
   button("undo").disabled =
     local.length <= (opponent?.humanWhite === false ? 1 : 0);
   button("export").disabled = net ? s?.phase !== "final" : !local.length;
+  const balance = rules.materialBalance;
   for (const [key, color] of [
     ["top", flipped],
     ["bottom", !flipped],
@@ -607,6 +609,12 @@ function render() {
       (color === white && !ended && (!net || s?.phase === "live")
         ? " active"
         : "");
+    showCaptures(
+      el.querySelector<HTMLElement>(".captures")!,
+      color,
+      rules.capturedBy(color),
+      balance,
+    );
     const label = el.querySelector("strong")!;
     label.textContent =
       (color ? "White" : "Black") +
@@ -721,6 +729,10 @@ async function main() {
     text.textContent =
       "Play both sides here or choose Play computer for a solo game. Save PGN to keep a copy. To play online, send a private link and compare the pairing code before you both select Ready. Keep the app open to reconnect. Clocks continue while you are away.";
     options.append(text);
+    const captures = document.createElement("p");
+    captures.textContent =
+      "Each player’s row shows the pieces they captured. A plus sign shows how many points that player is ahead. A pawn is worth 1, a knight or bishop 3, a rook 5 and a queen 9.";
+    options.append(captures);
     if (!native) {
       const p = document.createElement("p");
       p.textContent =

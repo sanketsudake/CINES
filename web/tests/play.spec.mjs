@@ -62,6 +62,75 @@ test("phone and desktop layout, keyboard, flip, undo, local archive and offline"
   expect(text).toContain("1. d4 d5 *");
   expect(errors).toEqual([]);
 });
+test("captured pieces and material follow flip, undo, saved games and recapture", async ({
+  page,
+}, info) => {
+  await load(page);
+  const top = page.locator("#top .captures");
+  const bottom = page.locator("#bottom .captures");
+  await expect(bottom).toBeHidden();
+  for (const m of ["e2e4", "d7d5", "e4d5"]) await move(page, m);
+  await expect(bottom.locator("img")).toHaveAttribute(
+    "src",
+    "/pieces/pawn_black.svg",
+  );
+  await expect(bottom).toHaveAccessibleName(
+    "White captured 1 black pawn. White leads by 1 point.",
+  );
+  await expect(bottom.locator("b")).toHaveText("+1");
+  await expect(top).toBeHidden();
+  await click(page, "Flip");
+  await expect(top.locator("b")).toHaveText("+1");
+  await expect(bottom).toBeHidden();
+  await click(page, "Undo");
+  await expect(top).toBeHidden();
+  await move(page, "e4d5");
+  await move(page, "c7c6");
+  await move(page, "d5c6");
+  await page.reload();
+  await expect(bottom.locator("span")).toHaveText("×2");
+  await expect(bottom.locator("b")).toHaveText("+2");
+  await move(page, "b7c6");
+  await expect(top.locator("img")).toHaveAttribute(
+    "src",
+    "/pieces/pawn_white.svg",
+  );
+  await expect(top.locator("b")).toHaveCount(0);
+  await expect(bottom.locator("b")).toHaveText("+1");
+  await checkSquares(page);
+  await page.screenshot({ path: info.outputPath("captures.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await checkSquares(page);
+  await page.screenshot({ path: info.outputPath("captures-dark.png") });
+});
+
+test("an existing computer game restores captures for the correct side", async ({
+  page,
+}) => {
+  await load(page);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "cines.game.v1",
+      JSON.stringify({
+        moves: ["e2e4", "a7a6", "e4e5", "d7d5", "e5d6"],
+        opponent: { humanWhite: false, level: 1 },
+      }),
+    ),
+  );
+  await page.reload();
+  await expect(page.locator("#top strong")).toContainText("White · Computer");
+  await expect(page.locator("#top .captures b")).toHaveText("+1");
+  await move(page, "c7d6");
+  await expect(page.locator("#bottom .captures img")).toHaveAttribute(
+    "src",
+    "/pieces/pawn_white.svg",
+  );
+  await click(page, "Undo");
+  await expect(page.locator("#bottom .captures")).toBeHidden();
+  await expect(page.locator("#top .captures b")).toHaveText("+1");
+});
+
 test("promotion, underpromotion and game over", async ({ page }) => {
   await load(page, 360, 740);
   for (const m of [
@@ -78,8 +147,15 @@ test("promotion, underpromotion and game over", async ({ page }) => {
     await move(page, m);
   await click(page, "Knight");
   await expect(square(page, "a8")).toHaveAccessibleName(/White knight/);
+  await expect(page.locator("#bottom .captures")).toHaveAccessibleName(
+    "White captured 1 black rook, 1 black pawn. White leads by 7 points.",
+  );
+  await expect(page.locator("#top .captures")).toHaveAccessibleName(
+    "Black captured 1 white pawn.",
+  );
   await press(page.locator("#new"));
   await press(page.locator("dialog").getByRole("button", { name: "New game" }));
+  await expect(page.locator(".captures img")).toHaveCount(0);
   for (const m of ["f2f3", "e7e5", "g2g4", "d8h4"]) await move(page, m);
   await expect(page.locator("#status")).toHaveText("Black wins");
   await expect(page.locator("#details")).toHaveText("Checkmate");
@@ -319,13 +395,21 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await expect(a.locator("#presence")).toBeEmpty();
   await expect(a.locator("#top strong")).toHaveText("Black");
 
+  await move(b, "d7d5");
+  await expect(a.locator("#status")).toHaveText("Your turn");
+  await move(a, "e4d5");
+  await expect(a.locator("#bottom .captures b")).toHaveText("+1");
+  await expect(b.locator("#top .captures b")).toHaveText("+1");
   await click(b, "Offer draw");
-  await move(b, "e7e5");
+  await move(b, "d8d5");
+  await expect(a.locator(".captures img")).toHaveCount(2);
+  await expect(b.locator(".captures b")).toHaveCount(0);
   await click(a, "Accept draw");
   await expect(b.locator("#status")).toHaveText("Draw");
   await click(a, "Rematch");
   await click(b, "Rematch");
   await expect(b.locator("#status")).toHaveText("Play as White");
+  await expect(b.locator(".captures img")).toHaveCount(0);
   await click(a, "Leave room");
   await expect(b.locator("#status")).toHaveText("Room closed");
   await click(a, "Local board");

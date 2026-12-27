@@ -1,5 +1,5 @@
 import type { Rules } from "../shared/rules";
-const pieces: Record<string, string> = {
+export const pieces: Record<string, string> = {
   k: "king",
   q: "queen",
   r: "rook",

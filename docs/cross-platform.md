@@ -37,6 +37,15 @@ It runs in a background worker on the device and works offline.
 Stockfish is an optional desktop engine.
 **Undo** takes back your last move and the computer reply together.
 
+## Read the captured pieces
+
+Each player’s row shows the pieces that player took.
+For example, two black pawns appear as a black pawn with ×2 beside White.
+Only the player ahead in material gets a score such as **+1**.
+A pawn is worth 1 point, a bishop or knight 3, a rook 5 and a queen 9.
+Promotion changes the material score and does not count as a pawn capture.
+Restoring a saved game also restores its captured pieces.
+
 ## Play with a friend online
 
 1. Choose **Invite a friend**.

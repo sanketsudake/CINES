@@ -10,7 +10,9 @@
   --green: #205e49;
   --tile: #699482;
   --light: #efeeda;
-  --highlight: #e7bc45;
+  --button-ink: white;
+  --warning: #834703;
+  --danger: #9f3629;
   font:
     16px/1.4 system-ui,
     sans-serif;
@@ -101,13 +103,13 @@ button:disabled {
   cursor: default;
 }
 button.primary {
-  color: white;
+  color: var(--button-ink);
   background: var(--green);
   border-color: var(--green);
   padding-inline: 18px;
 }
 button.danger {
-  color: #9f3629;
+  color: var(--danger);
 }
 svg {
   width: 18px;
@@ -119,6 +121,7 @@ svg {
   stroke-linejoin: round;
 }
 a,
+button.text,
 footer button,
 #export,
 #close {
@@ -172,7 +175,7 @@ main {
   border: 1px solid #233631;
 }
 .player.absent strong {
-  color: #834703;
+  color: var(--warning);
 }
 .player.absent.active strong:after {
   background: currentColor;
@@ -197,7 +200,7 @@ time {
   font-size: 20px;
 }
 .active time:not(:empty) {
-  color: white;
+  color: var(--button-ink);
   background: var(--ink);
 }
 #board {
@@ -269,7 +272,7 @@ time {
   font-weight: 700;
 }
 .cell.dark span {
-  color: #fff;
+  color: #091f18;
 }
 .rank {
   left: 4%;
@@ -299,6 +302,10 @@ aside {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   margin-bottom: 8px;
+}
+#details {
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
 }
 #details,
 p,
@@ -384,7 +391,7 @@ label {
 }
 textarea {
   width: 100%;
-  font: 14px/1.4 monospace;
+  font: 16px/1.4 monospace;
   resize: vertical;
   min-height: 94px;
 }
@@ -415,7 +422,8 @@ textarea {
 @media (max-width: 800px) and (orientation: portrait), (max-width: 650px) {
   body {
     max-width: 600px;
-    padding-inline: 12px;
+    padding-inline: max(12px, env(safe-area-inset-left))
+      max(12px, env(safe-area-inset-right));
   }
   main {
     display: flex;
@@ -506,5 +514,64 @@ textarea {
   }
   .toolbar svg {
     display: none;
+  }
+}
+
+#actions button {
+  flex: 1 0 auto;
+  padding-inline: 12px;
+}
+#actions .text {
+  flex-basis: 100%;
+}
+#shareStatus:not(:empty) {
+  margin-top: 8px;
+  color: var(--green);
+  font-size: 14px;
+}
+button:enabled:active:not(.cell) {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (pointer: coarse) {
+  button:not(.cell),
+  select,
+  footer a {
+    min-height: 48px;
+  }
+}
+@media (max-width: 360px) {
+  #actions button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #13221f;
+    --surface: #1b302a;
+    --line: #425d52;
+    --ink: #f6f6ea;
+    --muted: #b8c9c0;
+    --green: #9adebd;
+    --button-ink: #102821;
+    --danger: #ffae9d;
+    --warning: #ffc584;
+  }
+  .player strong:before {
+    background: #10201e;
+    border-color: #96a99e;
+  }
+  :focus-visible {
+    outline-color: #edc35e;
+  }
+  #presence:not(:empty) {
+    background: #48331b;
+    color: #ffe2b5;
   }
 }

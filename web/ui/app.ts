@@ -1,8 +1,17 @@
 import { Board, piece } from "./board";
 import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
-import { Session, parseInvite, profile, site } from "./session";
-import { native, feedback, exportPgn, lifecycle, share } from "./platform";
+import { Session, profile } from "./session";
+import { parseInvite, takeInvitation, site } from "./invitations";
+import { Search, levels, validOpponent, type Opponent } from "./opponent";
+import {
+  native,
+  canShare,
+  feedback,
+  exportPgn,
+  lifecycle,
+  share,
+} from "./platform";
 declare const RANKED: boolean;
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;
@@ -18,6 +27,8 @@ let local: string[] = [],
   flipped = false,
   offer = false,
   playerKey = "";
+let opponent: Opponent | undefined;
+const search = new Search();
 let session: Session | undefined;
 let current = "";
 let promotion = "";
@@ -93,7 +104,10 @@ function confirmAction(
 }
 function store() {
   try {
-    localStorage.setItem(saved, JSON.stringify(local));
+    localStorage.setItem(
+      saved,
+      JSON.stringify(opponent ? { moves: local, opponent } : local),
+    );
   } catch {
     alertUser("Storage unavailable. Save a PGN before closing.");
   }
@@ -101,7 +115,8 @@ function store() {
 function leave() {
   session?.stop(true);
   session = undefined;
-  flipped = offer = false;
+  flipped = opponent?.humanWhite === false;
+  offer = false;
   current = "";
   close();
   rules.load(local);
@@ -110,29 +125,46 @@ function leave() {
 function start(setup: (s: Session) => void) {
   close();
   alertUser("");
+  search.cancel();
   const s = (session = new Session(rules, render));
   flipped = offer = false;
   rules.load([]);
   setup(s);
   render();
 }
-function online() {
-  if (session) {
-    leavePrompt();
-    return;
-  }
+function computer() {
   dialog(
-    "Play online",
-    "Private rooms use " +
-      new URL(site).host +
-      ". Keep this window open during play. Your local game stays on this device.",
+    "Play computer",
+    local.length
+      ? "Starting a game replaces the current local game. Save a PGN first to keep a copy."
+      : "Play offline at your own pace. You can undo a turn.",
   );
-  action("Invite a friend", create, "primary");
-  action("Join with invitation", () => join());
-  if (RANKED) action("Rated game", ranked);
+  const side = select("Your pieces", ["White", "Black"]);
+  side.selectedIndex = opponent?.humanWhite === false ? 1 : 0;
+  const level = select("Difficulty", levels);
+  level.selectedIndex = opponent?.level ?? 1;
+  action(
+    "Start game",
+    () => {
+      search.cancel();
+      opponent = {
+        humanWhite: side.selectedIndex === 0,
+        level: level.selectedIndex,
+      };
+      local = [];
+      store();
+      leave();
+    },
+    "primary",
+  );
 }
 function create() {
-  dialog("Invite a friend");
+  dialog(
+    "Invite a friend",
+    "Create a private link on " +
+      new URL(site).host +
+      ". Keep this window open. Your local game stays on this device.",
+  );
   const side = select("Your pieces", ["White", "Black", "Random"]);
   const control = select("Time per player", [
     "No clock",
@@ -161,33 +193,59 @@ function create() {
     "primary",
   );
 }
-function invitation() {
-  const value = session?.card;
-  if (!value) return;
-  dialog(
-    "Share invitation",
-    "Send this single-use code privately. Compare the pairing code before you both start.",
-  );
-  input("Invitation", value, true);
-  action(
-    "Share invitation",
-    async () => {
-      try {
-        alertUser(await share(value));
-        close();
-      } catch {
-        options.querySelector("textarea")?.select();
-      }
-    },
-    "primary",
-  );
+function showInvitation(label: string, value: string) {
+  dialog(label, "Share privately with one friend. This invitation works once.");
+  const field = input(label, value, true);
+  field.focus();
+  field.select();
+  action("Done", close);
 }
-function join() {
-  dialog(
-    "Join a friend",
-    "Only invitations for " + new URL(site).host + " work here.",
-  );
-  const t = input("Paste invitation");
+async function sendLink(useShare: boolean) {
+  const link = session?.invitation?.link;
+  if (!link) return;
+  try {
+    if (useShare) await share(link);
+    else await navigator.clipboard.writeText(link);
+    if (session?.invitation?.link === link && !useShare)
+      element("shareStatus").textContent =
+        "Link copied. Send it to your friend.";
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") return;
+    if (session?.invitation?.link === link)
+      showInvitation("Copy this link", link);
+  }
+}
+function openInvitation(card: ReturnType<typeof takeInvitation>) {
+  if (card === undefined) return;
+  if (session) {
+    dialog(
+      "Already in a room",
+      "Leave this room before opening another invitation.",
+    );
+    action("Back to game", close, "primary");
+  } else if (!card) {
+    join(
+      "This link is incomplete. Ask your friend for a new link or paste a code.",
+    );
+  } else {
+    dialog(
+      "Chess invitation",
+      "Join a private game on " +
+        new URL(site).host +
+        ". You both choose Ready before play starts. Your local game stays on this device.",
+    );
+    action("Join game", () => start((s) => s.join(card)), "primary").focus();
+    action("Decline", close);
+  }
+}
+function join(
+  message = "Use the link or code your friend sent from " +
+    new URL(site).host +
+    ".",
+) {
+  dialog("Join a friend", message);
+  const t = input("Paste link or invitation code");
+  t.maxLength = 8192;
   action(
     "Join room",
     () => {
@@ -266,6 +324,14 @@ function leavePrompt() {
     leave,
   );
 }
+function localMove(uci: string) {
+  if (session || !rules.load([...local, uci])) return false;
+  local.push(uci);
+  feedback();
+  store();
+  render();
+  return true;
+}
 function move(choices: string[]) {
   const play = (uci: string) => {
     close();
@@ -274,12 +340,8 @@ function move(choices: string[]) {
       offer = false;
       return;
     }
-    if (rules.load([...local, uci])) {
-      local.push(uci);
-      feedback();
-      store();
-      render();
-    }
+    if (!opponent || opponent.humanWhite === (local.length % 2 === 0))
+      localMove(uci);
   };
   if (choices.length === 1) {
     play(choices[0]);
@@ -367,7 +429,20 @@ function render() {
   const check = rules.check ? " · Check" : "";
   let title = localTurn + check,
     details = "";
+  const thinking =
+    !net &&
+    opponent &&
+    opponent.humanWhite !== white &&
+    !ended &&
+    local.length < maxMoves;
   const area = element("actions");
+  element("shareStatus").textContent = "";
+  if (
+    sheet.open &&
+    options.querySelector("textarea[readonly]") &&
+    !net?.invitation
+  )
+    close();
   area.replaceChildren();
   const control = (text: string, run: () => void, kind = "") =>
     action(text, run, kind, area);
@@ -377,8 +452,23 @@ function render() {
       if (s.phase === "waiting") {
         if (!s.assignment) {
           title = "Waiting for a friend";
-          details = "Share your invitation. This room expires in 10 minutes.";
-          control("Share invitation", invitation, "primary");
+          details =
+            "Send a private link. It works once and expires in 10 minutes.";
+          if (canShare)
+            control("Share link", () => void sendLink(true), "primary");
+          control(
+            "Copy link",
+            () => void sendLink(false),
+            canShare ? "" : "primary",
+          );
+          control(
+            "Show code",
+            () => {
+              if (net.invitation)
+                showInvitation("Invitation code", net.invitation.code);
+            },
+            "text",
+          );
         } else {
           const ready = s.ready.includes(net.seat!);
           title = ready
@@ -391,7 +481,8 @@ function render() {
             time +
             (net.ranked
               ? " · Rated"
-              : " · Compare code " + s.assignment.slice(0, 8).toUpperCase());
+              : " · Compare code\n" +
+                s.assignment.toUpperCase().match(/.{4}/g)!.join(" "));
           if (!ready) control("Ready", () => net.submit("ready"), "primary");
         }
       } else if (s.phase === "live") {
@@ -425,6 +516,35 @@ function render() {
     if (net.pending && !net.message) title = "Confirming…";
     if (net.ended || s?.phase === "final") control("Local board", leave);
     else if (!s) control(net.ranked ? "Stop search" : "Cancel", leave);
+  } else if (thinking) {
+    title = search.failed ? "Computer unavailable" : "Computer is thinking…";
+    if (search.failed) {
+      control(
+        "Retry",
+        () => {
+          search.cancel();
+          render();
+        },
+        "primary",
+      );
+      control("Pass and play", () => {
+        search.cancel();
+        opponent = undefined;
+        store();
+        render();
+      });
+    }
+  } else {
+    if (opponent && !ended) title = "Your turn" + check;
+    if (!opponent || ended || !local.length) {
+      control(
+        opponent ? "Change settings" : "Play computer",
+        computer,
+        "primary",
+      );
+      control("Invite a friend", create);
+      if (RANKED) control("Rated game", ranked);
+    }
   }
   if (ended) {
     title =
@@ -464,14 +584,15 @@ function render() {
     ? net.ranked
       ? "Rated · 5 + 3"
       : "Private room"
-    : "Pass and play";
-  button("online").lastChild!.textContent = net
-    ? " Leave room"
-    : " Play online";
+    : opponent
+      ? "Computer · " + levels[opponent.level]
+      : "Pass and play";
+  button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
   button("online").disabled = false;
   button("new").hidden = !!net;
   button("undo").hidden = !!net;
-  button("undo").disabled = !local.length;
+  button("undo").disabled =
+    local.length <= (opponent?.humanWhite === false ? 1 : 0);
   button("export").disabled = net ? s?.phase !== "final" : !local.length;
   for (const [key, color] of [
     ["top", flipped],
@@ -486,7 +607,16 @@ function render() {
         : "");
     const label = el.querySelector("strong")!;
     label.textContent =
-      (color ? "White" : "Black") + (s && color === mine ? " · You" : "");
+      (color ? "White" : "Black") +
+      (net
+        ? s && color === mine
+          ? " · You"
+          : ""
+        : opponent
+          ? color === opponent.humanWhite
+            ? " · You"
+            : " · Computer"
+          : "");
     if (away && color !== mine) {
       label.textContent +=
         net.opponent === "left" ? " · Left" : " · Disconnected";
@@ -497,19 +627,32 @@ function render() {
     rules,
     flipped,
     moves.at(-1) ?? "",
-    net ? !!net.canPlay : !ended && local.length < maxMoves,
+    net ? !!net.canPlay : !ended && !thinking && local.length < maxMoves,
   );
   score();
   scheduleClocks();
+  if (thinking && opponent)
+    search.request(local, opponent.level, localMove, render);
 }
 async function main() {
+  let incoming = takeInvitation();
+  window.addEventListener("hashchange", () => {
+    const card = takeInvitation();
+    if (board) openInvitation(card);
+    else incoming = card;
+  });
   const bytes = await fetch("/rules.wasm").then((r) => r.arrayBuffer());
   rules = new Rules(await WebAssembly.compile(bytes));
   try {
-    const list = JSON.parse(localStorage.getItem(saved) ?? "[]");
+    const data = JSON.parse(localStorage.getItem(saved) ?? "[]");
+    const list = Array.isArray(data) ? data : data.moves;
     if (!Array.isArray(list) || list.length > maxMoves || !rules.load(list))
       throw Error();
     local = list;
+    if (validOpponent(data.opponent)) {
+      opponent = data.opponent;
+      flipped = !data.opponent.humanWhite;
+    }
   } catch {
     rules.load([]);
     alertUser("Could not restore the local game.");
@@ -517,24 +660,38 @@ async function main() {
   board = new Board(element("board"), move);
   button("close").onclick = close;
   sheet.oncancel = close;
-  button("online").onclick = online;
+  button("online").onclick = () => (session ? leavePrompt() : join());
   button("new").onclick = () => {
     const reset = () => {
+      search.cancel();
+      opponent = undefined;
       local = [];
       store();
       leave();
     };
-    if (local.length)
+    if (opponent || !local.length) {
+      dialog(
+        "New game",
+        local.length
+          ? "A new local game replaces this one. Save a PGN first to keep a copy."
+          : "",
+      );
+      action("Play computer", computer, "primary");
+      action("Pass and play", reset);
+      action("Invite a friend", create);
+    } else
       confirmAction(
         "Start a new game?",
         "Save the current game as PGN first if you want to keep it.",
         "New game",
         reset,
       );
-    else reset();
   };
   button("undo").onclick = () => {
-    if (!session) {
+    if (!session && !button("undo").disabled) {
+      search.cancel();
+      if (opponent && opponent.humanWhite === (local.length % 2 === 0))
+        local.pop();
       local.pop();
       rules.load(local);
       store();
@@ -557,7 +714,7 @@ async function main() {
     );
     const text = document.createElement("p");
     text.textContent =
-      "Pass and play saves one game on this device. Save PGN to keep a copy. For private play, share a code and confirm both seats. Keep the app open to reconnect. Clocks continue while you are away.";
+      "Play both sides here or choose Play computer for a solo game. Save PGN to keep a copy. To play online, send a private link and compare the pairing code before you both select Ready. Keep the app open to reconnect. Clocks continue while you are away.";
     options.append(text);
     if (!native) {
       const p = document.createElement("p");
@@ -584,6 +741,8 @@ async function main() {
   );
   document.addEventListener("visibilitychange", scheduleClocks);
   render();
+  openInvitation(incoming);
+  incoming = undefined;
 }
 main().catch(() => {
   status.textContent = "Board unavailable";

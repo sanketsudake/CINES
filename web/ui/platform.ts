@@ -3,17 +3,10 @@ import { App } from "@capacitor/app";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { Share } from "@capacitor/share";
 export const native = Capacitor.isNativePlatform();
-export async function share(text: string) {
-  if (native) {
-    await Share.share({ text });
-    return "Share sheet opened.";
-  }
-  if (navigator.share) {
-    await navigator.share({ text });
-    return "Invitation shared.";
-  }
-  await navigator.clipboard.writeText(text);
-  return "Invitation copied.";
+export const canShare = native || typeof navigator.share === "function";
+export async function share(url: string) {
+  if (native) await Share.share({ url });
+  else await navigator.share({ url });
 }
 export function feedback() {
   if (native) void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});

@@ -13,20 +13,9 @@ import {
 } from "../shared/protocol";
 import type { Rules } from "../shared/rules";
 import { valid, type Intent } from "./validate";
-const local = location.origin === "http://127.0.0.1:8787";
-export const site = local ? location.origin : "https://playcines.ssudake.com";
+import { invitation, site } from "./invitations";
+
 const url = site.replace(/^http/, "ws") + "/cines/web/v1";
-const host = new URL(site);
-const prefix = "CINES1|" + host.hostname + "|" + (host.port || 443) + "|";
-export function parseInvite(value: string) {
-  const text = value.trim();
-  if (!text.startsWith(prefix)) return;
-  const [room, invite, end, pin, ...extra] = text
-    .slice(prefix.length)
-    .split("|");
-  if (hex(room) && hex(invite, 64) && end === "" && pin === "" && !extra.length)
-    return { room, invite };
-}
 export class Session {
   state?: State;
   seat?: Seat;
@@ -72,13 +61,13 @@ export class Session {
     this.ranked = true;
     this.connect({ type: "queue", secret: key });
   }
-  get card() {
+  get invitation() {
     return this.invite &&
       this.room &&
       this.state?.phase === "waiting" &&
       !this.state.assignment
-      ? prefix + this.room + "|" + this.invite + "||"
-      : "";
+      ? invitation(this.room, this.invite)
+      : undefined;
   }
   get ready() {
     return this.synced && !this.pending && !this.stopped;
@@ -186,7 +175,11 @@ export class Session {
               this.resume();
               return;
             }
-            this.fail("Room or player key unavailable.");
+            this.fail(
+              login.type === "claim"
+                ? "This invitation expired or was used. Ask for a new link."
+                : "Room or player key unavailable.",
+            );
             return;
           }
           if (

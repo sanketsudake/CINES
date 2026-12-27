@@ -14,6 +14,9 @@ async function load(page, w = 390, h = 844) {
   await page.goto("/");
   await expect(page.locator("#status")).toHaveText("White to move");
   await expect(page.locator("#board img")).toHaveCount(32);
+  await page
+    .locator("#board img")
+    .evaluateAll((images) => Promise.all(images.map((i) => i.decode())));
   await expect
     .poll(() => page.evaluate(() => document.body.scrollWidth <= innerWidth))
     .toBe(true);
@@ -94,10 +97,24 @@ async function privateGame(browser, timed = false) {
       }
     };
   });
+  await a.addInitScript(() => {
+    Object.defineProperty(navigator, "share", {
+      value: async ({ url }) => {
+        window.shared = url;
+      },
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          if (window.blockCopy) throw new Error("clipboard unavailable");
+          window.copied = text;
+        },
+      },
+    });
+  });
   await load(a, 1280, 800);
-  await load(b);
+  await b.setViewportSize({ width: 390, height: 844 });
   await move(a, "d2d4");
-  await click(a, "Play online");
   await expect(a.getByText("Rated game")).toHaveCount(0);
   await click(a, "Invite a friend");
   if (timed)
@@ -108,18 +125,66 @@ async function privateGame(browser, timed = false) {
   await expect(a.locator("#status")).toHaveText("Waiting for a friend", {
     timeout: 10000,
   });
-  await click(a, "Share invitation");
-  const invite = await a.locator("textarea").inputValue();
-  await press(a.locator("#close"));
-  await click(b, "Play online");
-  await click(b, "Join with invitation");
-  await b.locator("textarea").fill(invite);
-  await click(b, "Join room");
+  await click(a, "Copy link");
+  await expect(a.locator("#shareStatus")).toContainText("Link copied");
+  const link = await a.evaluate(() => window.copied);
+  expect(link.startsWith(new URL(a.url()).origin + "/#join=")).toBe(true);
+  await click(a, "Share link");
+  expect(await a.evaluate(() => window.shared === window.copied)).toBe(true);
+  if (timed) {
+    await a.evaluate(() => {
+      window.blockCopy = true;
+    });
+    await click(a, "Copy link");
+    expect(
+      await a.locator("textarea").evaluate((t) => t.value === window.copied),
+    ).toBe(true);
+    await click(a, "Done");
+    await load(b);
+    await click(a, "Show code");
+    const code = await a.locator("textarea").inputValue();
+    await click(a, "Done");
+    await click(b, "Join game");
+    await b.locator("textarea").fill(code);
+    await click(b, "Join room");
+  } else {
+    let opened = false,
+      leaked = false;
+    b.on("websocket", () => {
+      opened = true;
+    });
+    b.on("request", (r) => {
+      if (r.url().includes(link.split(".").at(-1))) leaked = true;
+    });
+    await b.goto(link);
+    await expect(
+      b.getByRole("dialog", { name: "Chess invitation" }),
+    ).toBeVisible();
+    expect(new URL(b.url()).hash).toBe("");
+    expect(opened).toBe(false);
+    expect(leaked).toBe(false);
+    expect(
+      await b.evaluate(
+        (secret) =>
+          JSON.stringify([
+            localStorage,
+            sessionStorage,
+            history.state,
+          ]).includes(secret),
+        link.split(".").at(-1),
+      ),
+    ).toBe(false);
+    await press(b.locator("dialog").getByRole("button", { name: "Join game" }));
+  }
   await expect(b.locator("#details")).toContainText("Compare code");
   await expect(a.locator("#details")).toContainText("Compare code");
   expect(await a.locator("#details").textContent()).toEqual(
     await b.locator("#details").textContent(),
   );
+  await expect(a.locator("#details")).toHaveText(
+    /Compare code\s+([0-9A-F]{4}\s+){7}[0-9A-F]{4}/,
+  );
+  await expect(a.getByText("Copy link")).toHaveCount(0);
   await click(a, "Ready");
   await click(b, "Ready");
   await expect(a.locator("#status")).toHaveText("Your turn");
@@ -176,6 +241,11 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   browser,
 }) => {
   const { a, b } = await privateGame(browser);
+  await b.evaluate(() => {
+    location.hash = "#join=invalid";
+  });
+  await click(b, "Back to game");
+  await expect(b.locator("#status")).toHaveText("Opponent’s turn");
   await b.evaluate(() => window.disconnectSeat());
   await expect(b.locator("#status")).toHaveText("Reconnecting…");
   await expect(a.locator("#presence")).toContainText("Opponent disconnected");
@@ -200,4 +270,98 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await expect(a.locator("#score")).toContainText("d4");
   await a.close();
   await b.close();
+});
+
+test("computer plays offline, restores both colours and undoes a turn", async ({
+  page,
+  context,
+}) => {
+  await load(page, 375, 740);
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {
+      timeout: 7000,
+    })
+    .toBe(true);
+  await context.setOffline(true);
+  await click(page, "Play computer");
+  await click(page, "Start game");
+  await expect(page.locator("#bottom")).toContainText("White · You");
+  await move(page, "e2e4");
+  await expect(page.locator("#score span")).toHaveCount(3);
+  await expect(page.locator("#status")).toHaveText("Your turn");
+  await page.reload();
+  await expect(page.locator("#mode")).toHaveText("Computer · Casual");
+  await click(page, "Undo");
+  await expect(page.locator("#score")).toBeEmpty();
+  await click(page, "Change settings");
+  await page.getByLabel("Your pieces").selectOption({ label: "Black" });
+  await page.getByLabel("Difficulty").selectOption({ label: "Advanced" });
+  await click(page, "Start game");
+  await expect(page.locator("#status")).toHaveText("Your turn");
+  await expect(page.locator("#bottom")).toContainText("Black · You");
+  await expect(page.locator("#score span")).toHaveCount(2);
+  await expect(page.locator("#undo")).toBeDisabled();
+  await move(page, "e7e5");
+  await expect(page.locator("#score span")).toHaveCount(5);
+  await click(page, "Undo");
+  await expect(page.locator("#score span")).toHaveCount(2);
+  await click(page, "New game");
+  await click(page, "Pass and play");
+  await expect(page.locator("#mode")).toHaveText("Pass and play");
+  await expect(page.locator("#score")).toBeEmpty();
+});
+
+test("malformed and foreign invitations keep the board and never connect", async ({
+  page,
+}, info) => {
+  let opened = false;
+  page.on("websocket", () => {
+    opened = true;
+  });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await load(page, 375, 667);
+  await page.screenshot({ path: info.outputPath("night.png"), fullPage: true });
+  await move(page, "d2d4");
+  await page.evaluate(() => {
+    location.hash = "#join=incomplete";
+  });
+  await expect(page.getByText(/link is incomplete/)).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  const fragment = "#join=" + "a".repeat(32) + "." + "b".repeat(64);
+  await page.locator("textarea").fill("https://example.com/" + fragment);
+  await click(page, "Join room");
+  expect(
+    await page.locator("textarea").evaluate((t) => t.validity.customError),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, fragment);
+  await click(page, "Decline");
+  await expect(page.locator("#score")).toContainText("d4");
+  expect(opened).toBe(false);
+  await page.setViewportSize({ width: 740, height: 360 });
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
+
+test("an old computer reply cannot play after undo", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Worker = class {
+      terminate() {}
+      postMessage() {
+        window.lateReply = () => this.onmessage({ data: "d2d4" });
+      }
+    };
+  });
+  await load(page);
+  await click(page, "Play computer");
+  await click(page, "Start game");
+  await move(page, "e2e4");
+  await expect(page.locator("#status")).toHaveText("Computer is thinking…");
+  await click(page, "Undo");
+  await page.evaluate(() => window.lateReply());
+  await expect(page.locator("#score")).toBeEmpty();
+  await expect(page.locator("#status")).toHaveText("Your turn");
 });

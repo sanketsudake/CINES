@@ -11,14 +11,29 @@ This is a test deployment.
 Stable desktop builds still play offline.
 The [design decisions](2.x-decisions.md) and [desktop release checks](../verification/multiplayer/release-plan.md) explain the scope.
 
-## Play with a friend
+## Start a game
 
-1. Choose **Play online → Invite a friend**.
+Make the first move for two players on this device.
+For a solo game, choose **Play computer**.
+Select White or Black and one of four levels.
+The default is White at Casual level.
+Choose **Start game**.
+The opponent runs on the device and works offline.
+**Undo** takes back your last move and the computer reply together.
+
+## Play with a friend online
+
+1. Choose **Invite a friend**.
    Choose a colour and time control.
    Select **Create room**.
-2. Use **Share invitation** and send the code privately.
-   Clipboard history can retain a copy.
-   Ask your friend to open the site and select **Play online → Join with invitation**.
+2. Choose **Share link** where available or **Copy link**.
+   Send the link privately.
+   Your friend opens it in a browser and chooses **Join game**.
+   The invitation works once and expires after ten minutes.
+   If the message app removes part of the link, select **Show code**.
+   Your friend can paste the link or code in **Join game** on the board.
+   Messages, browser history and clipboard history can retain a copy.
+   Keep the link private until both players have joined.
 3. Compare the assignment code with your friend outside the game.
    The colours must be opposite.
    Leave the room if the code differs or an unexpected player joins.
@@ -42,8 +57,12 @@ The [design decisions](2.x-decisions.md) and [desktop release checks](../verific
    Both players must confirm the new seats.
 
 For the Qt development build, enable `CINES_BUILD_MULTIPLAYER`.
-Select the private server `playcines.ssudake.com` and port `443`.
-A web invitation works with this endpoint.
+Choose **Play online**.
+The default server is `playcines.ssudake.com` on port `443`.
+Use **Copy link** to invite a friend.
+Use **Join with an invitation** to paste a link or a code from the hosted service.
+Opening a link from a message starts the web board.
+The Android and iOS test apps also accept a pasted link through **Join game**.
 The existing LAN invitation includes a private certificate and only works with the desktop build.
 
 ## Test boundaries

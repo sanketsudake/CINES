@@ -11,6 +11,54 @@
 namespace cines::net {
 using namespace Qt::StringLiterals;
 namespace {
+TEST(Hosted, ZoneCertificateOnlyForTheTestHost)
+{
+    Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
+    EXPECT_TRUE(endpoint.acceptsDnsName(u"*.ssudake.com"));
+    EXPECT_TRUE(endpoint.acceptsDnsName(u"PLAYCINES.SSUDAKE.COM"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.com"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"ssudake.com"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"play*.ssudake.com"));
+    endpoint.port = 8443;
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.ssudake.com"));
+    endpoint.host = u"other.ssudake.com"_s;
+    endpoint.port = 443;
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.ssudake.com"));
+    EXPECT_TRUE(endpoint.acceptsDnsName(u"other.ssudake.com"));
+}
+
+// Explicitly opt in. Default test runs must never contact an internet service.
+TEST(Hosted, DISABLED_CloudflarePrivateGame)
+{
+    const Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
+    Client host, guest;
+    QString notice;
+    for (auto* client : {&host, &guest})
+        QObject::connect(client, &Client::notice, client, [&](const QString& text) { notice = text; });
+    const auto invite = randomHex(32);
+    host.create(endpoint, invite, true, 0, 0);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return host.connected(); }, 10000)) << notice.toStdString();
+    guest.join({endpoint, host.state().value(u"room").toString(), invite});
+    const auto wait = [&] {
+        return QTest::qWaitFor(
+            [&] {
+                return host.connected() && guest.connected() && !host.pending() && !guest.pending()
+                    && host.state() == guest.state();
+            },
+            10000);
+    };
+    ASSERT_TRUE(wait()) << notice.toStdString();
+    ASSERT_TRUE(host.submit(u"ready"_s));
+    ASSERT_TRUE(guest.submit(u"ready"_s));
+    ASSERT_TRUE(wait());
+    ASSERT_TRUE(host.submit(u"move"_s, u"e2e4"_s));
+    ASSERT_TRUE(wait());
+    ASSERT_TRUE(guest.submit(u"resign"_s));
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(host.finalPgn().contains("1. e4 1-0"));
+    EXPECT_EQ(host.finalPgn(), guest.finalPgn());
+}
+
 // Exercise a separate writer. Only the test process owns this temporary key.
 TEST(Hosted, RestartAfterCommittedMovePreservesHistoryAndAborts)
 {

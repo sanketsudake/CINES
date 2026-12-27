@@ -54,7 +54,10 @@ Never treat a header, a source IP or a discovery label as seat authentication.
 - For online rooms, verify the configured service name, certificate lifetime and chain with the platform trust store.
   An administrator may provision a private trust anchor for one endpoint.
   Check DNS and IP subject alternative names according to [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525.html#section-6).
-  The development client requires the exact DNS name in the certificate and does not accept wildcard names.
+  The desktop client checks for the exact DNS name in the certificate.
+  For `playcines.ssudake.com` on port 443 only, it also accepts the Cloudflare zone certificate name `*.ssudake.com`.
+  Qt must still validate the chain and the hostname.
+  The [test Worker](../../docs/cross-platform.md) has a separate browser endpoint.
   An imported invitation must match an endpoint the user has selected.
   Never let a link silently redirect a credential or initiate contact with a local service.
 - For LAN, show a pairing card on the host and transfer it in person or through an authenticated private channel.

@@ -170,6 +170,15 @@ QSslConfiguration Endpoint::clientTls() const
     return tls;
 }
 
+bool Endpoint::acceptsDnsName(QStringView name) const
+{
+    // The public test service uses the zone certificate. Keep exact SAN
+    // matching for every other host. Qt must still verify the entire chain.
+    return name.compare(host, Qt::CaseInsensitive) == 0
+        || (host == u"playcines.ssudake.com" && port == 443
+            && name.compare(u"*.ssudake.com", Qt::CaseInsensitive) == 0);
+}
+
 bool Endpoint::verified(const QSslConfiguration& tls) const
 {
     const auto leaf = tls.peerCertificate();
@@ -178,7 +187,7 @@ bool Endpoint::verified(const QSslConfiguration& tls) const
     const auto sans = leaf.subjectAlternativeNames();
     if (anchor.isNull()) {
         for (const auto& name : sans.values(QSsl::DnsEntry))
-            if (name.compare(host, Qt::CaseInsensitive) == 0)
+            if (acceptsDnsName(name))
                 return true;
         return false;
     }

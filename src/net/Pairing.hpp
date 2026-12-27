@@ -14,6 +14,7 @@ struct Endpoint {
     bool valid() const;
     QUrl url() const;
     QSslConfiguration clientTls() const;
+    bool acceptsDnsName(QStringView name) const;
     bool verified(const QSslConfiguration& tls) const;
 };
 

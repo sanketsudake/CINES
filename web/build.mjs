@@ -1,0 +1,59 @@
+import { build } from "esbuild";
+import sharp from "sharp";
+import {
+  appendFileSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  cpSync,
+  rmSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
+
+rmSync("dist", { recursive: true, force: true });
+await import("./compile.mjs");
+cpSync("public", "dist", { recursive: true });
+cpSync("../assets/pieces", "dist/pieces", { recursive: true });
+for (const size of [180, 192, 512])
+  await sharp("../packaging/cines-icon.svg", { density: 300 })
+    .resize(size, size)
+    .png()
+    .toFile("dist/icon-" + size + ".png");
+for (const file of ["LICENSE", "NOTICE"])
+  cpSync("../" + file, "dist/" + file + ".txt");
+for (const lib of ["core", "app", "share", "haptics", "ios", "android"]) {
+  const license = "node_modules/@capacitor/" + lib + "/LICENSE";
+  appendFileSync(
+    "dist/NOTICE.txt",
+    "\n@capacitor/" + lib + "\n" + readFileSync(license, "utf8"),
+  );
+}
+await build({
+  entryPoints: ["ui/app.ts"],
+  outfile: "dist/play.js",
+  bundle: true,
+  minify: true,
+  target: "es2022",
+  format: "esm",
+  define: { RANKED: JSON.stringify(process.env.CINES_RANKED === "on") },
+});
+const files = readdirSync("dist", { recursive: true, withFileTypes: true })
+  .filter(
+    (entry) =>
+      entry.isFile() && !["_headers", "index.html"].includes(entry.name),
+  )
+  .map((entry) => entry.parentPath.slice(4) + "/" + entry.name)
+  .sort();
+const hash = createHash("sha256");
+for (const name of files) hash.update(name).update(readFileSync("dist" + name));
+const worker = readFileSync("offline.js", "utf8");
+hash.update(worker);
+writeFileSync(
+  "dist/sw.js",
+  'const version="cines-' +
+    hash.digest("hex").slice(0, 16) +
+    '",files=' +
+    JSON.stringify(["/", ...files]) +
+    ";\n" +
+    worker,
+);

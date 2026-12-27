@@ -3,9 +3,9 @@
 [Play CINES](https://playcines.ssudake.com/) in a browser.
 Use **Install** or the browser's **Add to Home Screen** command to install the board.
 Open it once while online to cache the files.
-Use **Save PGN** before you replace a local game.
-The browser saves the current local game on this device.
-A private game does not overwrite it.
+Use **More → Recent games** to resume a local game on this device.
+Use **Save PGN** to keep a separate copy.
+A private game does not overwrite the local game.
 
 This is a test deployment.
 Stable desktop builds still play offline.
@@ -27,7 +27,7 @@ An update never reloads an open game.
 
 Make the first move for two players on this device.
 For a solo game, choose **Play computer**.
-Select **White** or **Black**.
+Select **White**, **Black** or **Random**.
 Tap or drag the difficulty slider to select **Beginner**, **Casual**, **Intermediate** or **Advanced**.
 Use the arrow keys to change the focused control.
 The default is White at Casual level.
@@ -36,6 +36,44 @@ The web opponent uses the desktop built-in C++ engine compiled to WebAssembly.
 It runs in a background worker on the device and works offline.
 Stockfish is an optional desktop engine.
 **Undo** takes back your last move and the computer reply together.
+Use **More → Redo** to restore that turn before you play another move.
+Use **More → Hint** to highlight a suggested move without playing it.
+The hint uses the built-in engine on this device.
+
+## Finish or resume a local game
+
+Choose **More → Resign** on your turn.
+For two players on one device, use **More → Offer draw** and let the other player answer.
+After a result, **Rematch** starts a new game with the same settings.
+
+**More → Recent games** shows up to 50 local games, including the current game.
+Select an entry to resume it or review the result.
+The list shows completed games and your wins, draws and losses against the computer.
+**Clear history** deletes earlier saves and keeps the active save.
+Each browser profile has its own saves.
+The browser can remove this data if you clear site data or close a private window.
+The board reads games from earlier web builds.
+Export older games still open in other tabs before reloading those tabs.
+
+## Review and copy moves
+
+Choose **Review** to start at the first position or select a move in the list.
+Use the previous and next buttons or the Left and Right arrow keys.
+**Home** and **End** show the first and last positions.
+Select **Back to game** or press **Escape** to resume.
+To try a different move, choose **More → Play from here**.
+This opens a separate pass-and-play game.
+Your original game stays in **Recent games**.
+
+**More → Copy FEN** copies the position on screen.
+**More → Copy PGN** and **Save PGN** include the entire game, even during review.
+If the browser blocks clipboard access, copy the selected text.
+Use **F6** to focus the board and **F** while it has focus to flip it.
+Use **Ctrl+Z** to undo and **Ctrl+Shift+Z** to redo.
+On macOS you can also use **Command** in place of **Ctrl**.
+
+Private rooms do not use local history, hints, move review or undo.
+Save a completed private game as PGN before leaving or starting a rematch.
 
 ## Read the captured pieces
 
@@ -89,6 +127,15 @@ Use **Join with an invitation** to paste a link or a code from the hosted servic
 Opening a link from a message starts the web board.
 The Android and iOS test apps also accept a pasted link through **Join game**.
 The existing LAN invitation includes a private certificate and only works with the desktop build.
+
+## Desktop features still missing on the web
+
+| Area | Remaining desktop features |
+| --- | --- |
+| Local games | Preset and custom clocks with time saved between visits, optional move sounds and a manual theme choice |
+| Study | PGN import with annotations and variations, FEN input, position editing and the opening explorer |
+| Training | Move evaluation, game analysis, puzzles, progress tracking, arrows and circles |
+| Engine and networking | Optional Stockfish and desktop LAN hosting |
 
 ## Test boundaries
 

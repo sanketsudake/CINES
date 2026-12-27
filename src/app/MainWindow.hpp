@@ -19,6 +19,7 @@ class BoardView;
 class CapturedTray;
 class GameController;
 class MoveListModel;
+class ReviewPanel;
 
 // The window: a board, a status line, and the actions that act on the game.
 //
@@ -67,6 +68,7 @@ private:
     GameController* controller_;
     BoardScene* scene_;
     BoardView* view_;
+    ReviewPanel* reviewPanel_ = nullptr;
     MoveListModel* moveListModel_ = nullptr;
     QTableView* moveListView_ = nullptr;
     CapturedTray* whiteTray_ = nullptr;

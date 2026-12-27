@@ -1,0 +1,92 @@
+export const results = ["*", "1-0", "0-1", "1/2-1/2"] as const;
+export type Result = (typeof results)[number];
+export const uci = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+const square = (m: string, i: number) =>
+  m.charCodeAt(i) - 97 + (Number(m[i + 1]) - 1) * 8;
+
+interface Core {
+  memory: WebAssembly.Memory;
+  _initialize(): void;
+  resetGame(): void;
+  playMove(from: number, to: number, promotion: number): number;
+  positionFen(): number;
+  legalMoves(): number;
+  lastSan(): number;
+  result(): number;
+  check(): number;
+  flagResult(): number;
+  exportGame(result: number): number;
+}
+
+// Synchronous calls only. Keep the common prefix for a turn or reconnect.
+// Each runtime uses the same compiled C++ module and no host I/O.
+export class Rules {
+  private core: Core;
+  private moves: string[] = [];
+  private notation: string[] = [];
+  private decoder = new TextDecoder();
+  constructor(module: WebAssembly.Module) {
+    const unsupported = () => {
+      throw new Error("Unexpected file access");
+    };
+    this.core = new WebAssembly.Instance(module, {
+      wasi_snapshot_preview1: {
+        fd_close: unsupported,
+        fd_write: unsupported,
+        fd_seek: unsupported,
+      },
+    }).exports as unknown as Core;
+    this.core._initialize();
+  }
+  private read(start: number) {
+    const bytes = new Uint8Array(this.core.memory.buffer);
+    return this.decoder.decode(bytes.subarray(start, bytes.indexOf(0, start)));
+  }
+  load(moves: readonly string[]) {
+    if (
+      this.moves.length > moves.length ||
+      this.moves.some((m, i) => m !== moves[i])
+    ) {
+      this.core.resetGame();
+      this.moves = [];
+      this.notation = [];
+    }
+    for (let i = this.moves.length; i < moves.length; i++) {
+      const m = moves[i];
+      if (
+        typeof m !== "string" ||
+        !uci.test(m) ||
+        !this.core.playMove(
+          square(m, 0),
+          square(m, 2),
+          m[4] ? " qrbn".indexOf(m[4]) : 0,
+        )
+      )
+        return false;
+      this.moves.push(m);
+      this.notation.push(this.read(this.core.lastSan()));
+    }
+    return true;
+  }
+  get result() {
+    return results[this.core.result()];
+  }
+  get flag() {
+    return results[this.core.flagResult()];
+  }
+  get san(): readonly string[] {
+    return this.notation;
+  }
+  get fen() {
+    return this.read(this.core.positionFen());
+  }
+  get check() {
+    return !!this.core.check();
+  }
+  get legal() {
+    return this.read(this.core.legalMoves()).trim().split(" ").filter(Boolean);
+  }
+  pgn(result: Result = this.result) {
+    return this.read(this.core.exportGame(results.indexOf(result)));
+  }
+}

@@ -132,7 +132,8 @@ QWidget* MainWindow::buildSidePanel()
     outer->addLayout(actions);
     auto* layout = new QVBoxLayout;
     outer->addLayout(layout, 1);
-    outer->addWidget(new ReviewPanel(*controller_, panel));
+    reviewPanel_ = new ReviewPanel(*controller_, panel);
+    outer->addWidget(reviewPanel_);
     auto* analysis = new QPushButton(analysisAction_->text(), panel);
     connect(analysis, &QPushButton::clicked, analysisAction_, &QAction::trigger);
     connect(analysisAction_, &QAction::enabledChanged, analysis, &QPushButton::setEnabled);
@@ -319,9 +320,13 @@ void MainWindow::buildMenus()
 
 #ifdef CINES_MULTIPLAYER
     auto* multiplayer = gameMenu->addAction(tr("Private multiplayer…"), this, [this] {
-        if (!controller_->liveTimed() && !controller_->computerTurn())
-            openNetworkGame(this, scene_->theme());
+        if (controller_->liveTimed() || controller_->computerTurn())
+            return;
+        reviewPanel_->suspendAnalysis(true);
+        openNetworkGame(this, scene_->theme());
+        reviewPanel_->suspendAnalysis(false);
     });
+    multiplayer->setObjectName(QStringLiteral("privateMultiplayer"));
     connect(gameMenu, &QMenu::aboutToShow, this, [this, multiplayer] {
         multiplayer->setEnabled(!controller_->liveTimed() && !controller_->computerTurn());
     });

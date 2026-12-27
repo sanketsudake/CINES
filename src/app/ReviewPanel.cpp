@@ -39,6 +39,17 @@ ReviewPanel::ReviewPanel(GameController& controller, QWidget* parent)
     refresh();
 }
 
+void ReviewPanel::suspendAnalysis(bool suspended)
+{
+    if (suspended) {
+        engine_.cancel();
+        note_->clear();
+        note_->hide();
+    }
+    setEnabled(!suspended);
+    setVisible(!suspended);
+}
+
 void ReviewPanel::refresh()
 {
     engine_.cancel();

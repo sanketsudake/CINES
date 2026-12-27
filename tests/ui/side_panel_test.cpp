@@ -10,8 +10,10 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QLabel>
 #include <QLayout>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QTableView>
 #include <QTest>
 #include <QTimer>
@@ -26,6 +28,41 @@ namespace {
 
 using chess::Color;
 using chess::Square;
+
+#ifdef CINES_MULTIPLAYER
+TEST(PlayingControls, OpeningPrivatePlayClearsAndSuspendsOfflineHints)
+{
+    MainWindow window;
+    window.show();
+    auto* multiplayer = window.findChild<QAction*>(QStringLiteral("privateMultiplayer"));
+    ASSERT_NE(multiplayer, nullptr);
+    QPushButton* hint = nullptr;
+    for (auto* button : window.findChildren<QPushButton*>())
+        if (button->text() == QStringLiteral("Hint"))
+            hint = button;
+    ASSERT_NE(hint, nullptr);
+    hint->click();
+    QLabel* thinking = nullptr;
+    for (auto* label : window.findChildren<QLabel*>())
+        if (label->text() == QStringLiteral("Thinking…"))
+            thinking = label;
+    ASSERT_NE(thinking, nullptr);
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        opened = true;
+        EXPECT_FALSE(hint->isEnabled());
+        EXPECT_FALSE(hint->isVisible());
+        EXPECT_TRUE(thinking->text().isEmpty());
+        dialog->reject();
+    });
+    multiplayer->trigger();
+    EXPECT_TRUE(opened);
+    EXPECT_TRUE(hint->isEnabled());
+    EXPECT_TRUE(hint->isVisible());
+}
+#endif
 
 TEST(PlayingControls, DecliningResignationOrADrawLeavesTheGameActive)
 {

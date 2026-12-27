@@ -12,6 +12,7 @@ class GameController;
 class ReviewPanel : public QWidget {
 public:
     explicit ReviewPanel(GameController& controller, QWidget* parent = nullptr);
+    void suspendAnalysis(bool suspended);
 
 private:
     void refresh();

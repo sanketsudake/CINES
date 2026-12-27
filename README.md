@@ -7,6 +7,13 @@ Play chess offline against a friend or a computer on Linux, macOS and Windows.
   <img alt="CINES chessboard after White castles kingside" src="screenshot/board.png">
 </picture>
 
+## Try the web test build
+
+[Play CINES in a browser](https://playcines.ssudake.com/) on a computer or phone.
+Use **Play online** for a private invitation.
+Use **Add to Home Screen** for offline play on a shared phone.
+See the [test build guide](docs/cross-platform.md) for instructions and limits.
+
 ## Start a game
 
 Choose **New game** and select two players or a computer opponent.

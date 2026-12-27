@@ -3,7 +3,7 @@
 **Keep multiplayer off in distributed builds.**
 Use the current development build for local tests.
 Keep v1.9.0 as the stable release.
-No public room service is configured.
+The [public test service](../../docs/cross-platform.md) is separate from stable desktop packages.
 Release a candidate only after the checks below pass for that exact commit.
 
 ## Build and try the development version
@@ -123,7 +123,9 @@ Build with compatible dependencies and test on the oldest supported OS before di
 The server process test uses a temporary test identity and bypasses public DNS provisioning.
 The model assumes atomic durable storage and an authenticated channel.
 A LAN host or service operator can still misreport elapsed time or present different legal histories.
-The current prototype has no discovery, managed endpoint, accounts, public lobby, persistent client credentials or matchmaking.
+The private Qt server has no discovery, accounts, public lobby, persistent client credentials or matchmaking.
+The separate test Worker supports private games.
+Its optional rating and matching features remain off on the public site.
 
 ## Stop and recovery
 

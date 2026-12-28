@@ -8,6 +8,7 @@
     "test": "playwright test --grep-invert service.spec.mjs && playwright test service.spec.mjs --pass-with-no-tests",
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var SITE:http://127.0.0.1:8787 --var RANKED:on",
     "deploy:test": "node deploy.mjs",
+    "usage": "node usage.mjs",
     "native": "node native.mjs"
   },
   "dependencies": {

@@ -160,7 +160,11 @@ Restoring a saved game also restores its captured pieces.
 2. Choose **Share link** where available or **Copy link**.
    Send the link privately.
    Your friend opens it in a browser and chooses **Join game**.
-   The invitation works once and expires after ten minutes.
+   The invitation works once for up to ten minutes.
+   Keep the board open.
+   If you disconnect before your friend joins, reconnect within one minute.
+   During a burst of room creation, the website can ask you to complete a Cloudflare check.
+   If the service is busy, use **Local board** or try again later.
    If the message app removes part of the link, select **Show code**.
    Your friend can paste the link or code in **Join game** on the board.
    Messages, browser history and clipboard history can retain a copy.
@@ -273,12 +277,15 @@ Do not change the wildcard or the root domain.
   It checks the configured site and both native web view origins.
   Both paths accept `cines.v1`.
   The updated web board requests `cines.presence.v1` to receive connection notices for its own room and game.
+  It uses `cines.resume.v1` for a reconnect.
+  This channel accepts only a seat proof as the first command.
   A confirmed departure sends WebSocket close code 4001.
   Connection notices leave chess moves, clocks, scores and revisions unchanged.
   TLS ends at Cloudflare.
   Socket upgrades and frame handling at this boundary differ from the Qt server.
 - The Worker applies an admission limit of 20 upgrades per source per minute at the edge.
-  One authority accepts up to 128 connections and 256 rooms.
+  One authority accepts up to 128 connections and stores up to 256 rooms, including completed games.
+  See [admission and quota controls](cloudflare-free.md) for the lower limits on new rooms.
   These limits bound the pilot.
   They do not guarantee a service level.
   Use the Cloudflare usage dashboard to check request, storage and duration limits.
@@ -286,11 +293,14 @@ Do not change the wildcard or the root domain.
   Local play can continue from cached assets.
 - SQLite holds game state, hashed credentials and decision receipts.
   The Worker uses the source IP for rate limiting and does not put it in the room record.
+  It compares sources with a digest that uses a random salt for the UTC day.
+  On a browser verification, Cloudflare also processes the challenge.
   Cloudflare handles network traffic and can process connection data.
   The server can read moves.
   Do not send invitations, keys, database files or raw frames in issue reports.
 - The authority schedules expiry with alarms and checks the deadline on each command.
   Waiting rooms expire after ten minutes.
+  An unclaimed room expires earlier if the host stays disconnected for one minute.
   Finished games remain available for up to ten minutes.
   An untimed game can idle for one day.
   The absolute room limit is seven days.
@@ -304,7 +314,7 @@ Do not change the wildcard or the root domain.
   Test recovery and timekeeping on the hosted service before a stable release.
 - When a room receives an update, the Worker scopes older credential records to the room and role.
   Old and new decision receipts can coexist.
-  An older Worker cannot read the new credentials.
+  An older Worker cannot read the new credentials or compact receipts.
   Allow active test rooms to close before rolling back to an older format.
 - The operator can run `npm run deploy:test` from `web/` after Wrangler sign-in.
   This builds and tests before publishing with rated play off.

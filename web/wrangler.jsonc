@@ -19,5 +19,8 @@
       "simple": { "limit": 20, "period": 60 },
     },
   ],
-  "observability": { "enabled": false },
+  "observability": {
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false },
+  },
 }

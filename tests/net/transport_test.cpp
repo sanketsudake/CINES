@@ -11,6 +11,74 @@
 namespace cines::net {
 using namespace Qt::StringLiterals;
 namespace {
+TEST(Hosted, LinksOnlyJoinThePublicService)
+{
+    Invitation token{{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}}, randomHex(16), randomHex(32)};
+    const auto link = token.link();
+    EXPECT_EQ(link, u"https://playcines.ssudake.com/#join="_s + token.room + u'.' + token.invite);
+    const auto parsed = Invitation::parse(link);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->card(), token.card());
+    EXPECT_FALSE(Invitation::parse(link + u'.'));
+    EXPECT_FALSE(Invitation::parse(link.chopped(1)));
+    EXPECT_FALSE(Invitation::parse(QString(link).replace(u"com/"_s, u"com.example.org/"_s)));
+    EXPECT_FALSE(Invitation::parse(QString(link).replace(u"#join="_s, u"?join="_s)));
+    token.endpoint.port = 8443;
+    EXPECT_TRUE(token.link().isEmpty());
+    token.endpoint.host = u"other.ssudake.com"_s;
+    token.endpoint.port = 443;
+    EXPECT_TRUE(token.link().isEmpty());
+    ASSERT_TRUE(Invitation::parse(token.card()));
+}
+
+TEST(Hosted, ZoneCertificateOnlyForTheTestHost)
+{
+    Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
+    EXPECT_TRUE(endpoint.acceptsDnsName(u"*.ssudake.com"));
+    EXPECT_TRUE(endpoint.acceptsDnsName(u"PLAYCINES.SSUDAKE.COM"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.com"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"ssudake.com"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"play*.ssudake.com"));
+    endpoint.port = 8443;
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.ssudake.com"));
+    endpoint.host = u"other.ssudake.com"_s;
+    endpoint.port = 443;
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.ssudake.com"));
+    EXPECT_TRUE(endpoint.acceptsDnsName(u"other.ssudake.com"));
+}
+
+// Explicitly opt in. Default test runs must never contact an internet service.
+TEST(Hosted, DISABLED_CloudflarePrivateGame)
+{
+    const Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
+    Client host, guest;
+    QString notice;
+    for (auto* client : {&host, &guest})
+        QObject::connect(client, &Client::notice, client, [&](const QString& text) { notice = text; });
+    const auto invite = randomHex(32);
+    host.create(endpoint, invite, true, 0, 0);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return host.connected(); }, 10000)) << notice.toStdString();
+    guest.join({endpoint, host.state().value(u"room").toString(), invite});
+    const auto wait = [&] {
+        return QTest::qWaitFor(
+            [&] {
+                return host.connected() && guest.connected() && !host.pending() && !guest.pending()
+                    && host.state() == guest.state();
+            },
+            10000);
+    };
+    ASSERT_TRUE(wait()) << notice.toStdString();
+    ASSERT_TRUE(host.submit(u"ready"_s));
+    ASSERT_TRUE(guest.submit(u"ready"_s));
+    ASSERT_TRUE(wait());
+    ASSERT_TRUE(host.submit(u"move"_s, u"e2e4"_s));
+    ASSERT_TRUE(wait());
+    ASSERT_TRUE(guest.submit(u"resign"_s));
+    ASSERT_TRUE(wait());
+    EXPECT_TRUE(host.finalPgn().contains("1. e4 1-0"));
+    EXPECT_EQ(host.finalPgn(), guest.finalPgn());
+}
+
 // Exercise a separate writer. Only the test process owns this temporary key.
 TEST(Hosted, RestartAfterCommittedMovePreservesHistoryAndAborts)
 {
@@ -193,6 +261,7 @@ TEST_F(Loopback, RecordAgreedGame)
 
 TEST_F(Loopback, RejectWrongPinBeforeRedeeming)
 {
+    EXPECT_TRUE(card().link().isEmpty());
     EXPECT_FALSE(Invitation::parse(card().card() + u' '));
     auto wrong = card();
     wrong.endpoint.pin[0] ^= 1;

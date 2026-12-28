@@ -5,6 +5,8 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
+#include <QPushButton>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTimer>
 
@@ -104,6 +106,48 @@ TEST(MatchFinish, AnExpiredClockTakesPriorityOverDrawAgreement)
     EXPECT_FALSE(game.agreeDraw());
     EXPECT_EQ(game.outcome(), chess::Outcome::BlackWins);
     EXPECT_EQ(game.snapshot().finish, chess::TerminalReason::None);
+}
+
+TEST(GameSetup, PieceToggleAndFourLevelSliderRestoreAndApplyChoices)
+{
+    MatchOptions options;
+    options.computer = Color::White;
+    options.level = Level::Intermediate;
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        QTimer::singleShot(1000, dialog, &QDialog::reject);
+        auto* slider = dialog->findChild<QSlider*>();
+        ASSERT_TRUE(slider && slider->isVisible());
+        EXPECT_EQ(slider->minimum(), 0);
+        EXPECT_EQ(slider->maximum(), 3);
+        EXPECT_EQ(slider->value(), 2);
+        EXPECT_EQ(slider->accessibleDescription(), QStringLiteral("Intermediate"));
+        QTest::keyClick(slider, Qt::Key_Right);
+        EXPECT_EQ(slider->accessibleDescription(), QStringLiteral("Advanced"));
+        QPushButton *white = nullptr, *black = nullptr, *random = nullptr;
+        for (auto* button : dialog->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("White"))
+                white = button;
+            if (button->text() == QStringLiteral("Black"))
+                black = button;
+            if (button->text() == QStringLiteral("Random"))
+                random = button;
+        }
+        ASSERT_TRUE(white && black && random);
+        EXPECT_TRUE(black->isChecked());
+        random->click();
+        EXPECT_TRUE(random->isChecked());
+        EXPECT_FALSE(black->isChecked());
+        white->click();
+        EXPECT_TRUE(white->isChecked());
+        EXPECT_FALSE(random->isChecked());
+        dialog->accept();
+    });
+    auto chosen = chooseMatch(nullptr, options);
+    ASSERT_TRUE(chosen);
+    EXPECT_EQ(chosen->computer, Color::Black);
+    EXPECT_EQ(chosen->level, Level::Advanced);
 }
 
 TEST(GameClock, CustomTimeIsBoundedAndRestoredEvenWhenMinutesMatchAPreset)

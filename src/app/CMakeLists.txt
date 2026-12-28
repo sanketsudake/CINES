@@ -35,6 +35,7 @@ qt_add_library(cines_app STATIC
   Engine.hpp
   NewGameDialog.cpp
   NewGameDialog.hpp
+  PieceChoice.hpp
   MainWindow.cpp
   MainWindow.hpp
   BoardScene.cpp
@@ -71,7 +72,7 @@ qt_add_resources(cines_app "openings"
 qt_add_resources(cines_app "practice"
   PREFIX "/practice"
   BASE "${CMAKE_SOURCE_DIR}/assets"
-  FILES "${CMAKE_SOURCE_DIR}/assets/tactics.tsv"
+  FILES "${CMAKE_SOURCE_DIR}/assets/tactics.tsv" "${CMAKE_SOURCE_DIR}/assets/mates.tsv"
 )
 
 target_include_directories(cines_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

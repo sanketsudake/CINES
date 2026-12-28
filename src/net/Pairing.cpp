@@ -170,6 +170,15 @@ QSslConfiguration Endpoint::clientTls() const
     return tls;
 }
 
+bool Endpoint::acceptsDnsName(QStringView name) const
+{
+    // The public test service uses the zone certificate. Keep exact SAN
+    // matching for every other host. Qt must still verify the entire chain.
+    return name.compare(host, Qt::CaseInsensitive) == 0
+        || (host == Invitation::publicHost && port == 443
+            && name.compare(u"*.ssudake.com", Qt::CaseInsensitive) == 0);
+}
+
 bool Endpoint::verified(const QSslConfiguration& tls) const
 {
     const auto leaf = tls.peerCertificate();
@@ -178,7 +187,7 @@ bool Endpoint::verified(const QSslConfiguration& tls) const
     const auto sans = leaf.subjectAlternativeNames();
     if (anchor.isNull()) {
         for (const auto& name : sans.values(QSsl::DnsEntry))
-            if (name.compare(host, Qt::CaseInsensitive) == 0)
+            if (acceptsDnsName(name))
                 return true;
         return false;
     }
@@ -193,10 +202,26 @@ QString Invitation::card() const
         .join(u'|');
 }
 
+static const auto joinPrefix = u"https://"_s + Invitation::publicHost + u"/#join=";
+
+QString Invitation::link() const
+{
+    if (endpoint.host != publicHost || endpoint.port != 443 || !endpoint.anchor.isNull()
+        || !endpoint.pin.isEmpty() || !hex(room, 32) || !hex(invite, 64))
+        return {};
+    return joinPrefix + room + u'.' + invite;
+}
+
 std::optional<Invitation> Invitation::parse(const QString& card)
 {
     if (card.size() > 8192)
         return {};
+    if (card.startsWith(joinPrefix)) {
+        const auto parts = card.sliced(joinPrefix.size()).split(u'.');
+        if (parts.size() != 2 || !hex(parts[0], 32) || !hex(parts[1], 64))
+            return {};
+        return Invitation{{publicHost, 443, QSslCertificate(), {}}, parts[0], parts[1]};
+    }
     const auto fields = card.split(u'|');
     if (fields.size() != 7 || fields[0] != u"CINES1" || !hex(fields[3], 32) || !hex(fields[4], 64))
         return {};

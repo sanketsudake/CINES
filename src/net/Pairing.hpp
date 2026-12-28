@@ -14,14 +14,17 @@ struct Endpoint {
     bool valid() const;
     QUrl url() const;
     QSslConfiguration clientTls() const;
+    bool acceptsDnsName(QStringView name) const;
     bool verified(const QSslConfiguration& tls) const;
 };
 
 struct Invitation {
+    static inline const QString publicHost = QStringLiteral("playcines.ssudake.com");
     Endpoint endpoint;
     QString room;
     QString invite;
     QString card() const;
+    QString link() const;
     static std::optional<Invitation> parse(const QString& card);
 };
 

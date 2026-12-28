@@ -26,19 +26,22 @@ An update never reloads an open game.
 
 ## Start a game
 
-Make the first move for two players on this device.
-For a solo game, choose **Play computer**.
+With no saved game, you start as White against the computer at **Casual** level.
+Make a move to start.
+Choose **Pass and play** for two players on this device.
+To set up a solo game, choose **Change settings** or **New game → Play computer**.
 Select **White**, **Black** or **Random**.
 Tap or drag the difficulty slider to select **Beginner**, **Casual**, **Intermediate** or **Advanced**.
 Use the arrow keys to change the focused control.
-The default is White at Casual level.
 Choose **Start game**.
-The web opponent uses the desktop built-in C++ engine compiled to WebAssembly.
-It runs in a background worker on the device and works offline.
-For a stronger local opponent, select **Stockfish 19**.
+
+**Stockfish 19** Lite is the default.
+It runs in a background worker on the device.
 The first search in a browser downloads about 1.9 MB.
 Let it play one move while online before relying on the cached engine.
-If it cannot start, the board falls back to the built-in opponent.
+If it cannot start, the board uses the built-in C++ opponent compiled to WebAssembly.
+This fallback keeps the game playable offline and leaves the default unchanged.
+Select **Built-in** when you start a game to remember that choice on this device.
 The mobile test packages include both engines.
 See the [unmodified Stockfish.js source](https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843) and the license under **Credits**.
 
@@ -50,7 +53,7 @@ The hint uses the selected engine at its strongest level.
 
 ## Use local clocks
 
-Choose **New game** for two players on one device or **Play computer** for solo play.
+Choose **New game**, set the clock and select **Play computer** or **Pass and play**.
 The default is **Untimed**.
 For **3 + 2**, each player starts with three minutes and gets two seconds after each move.
 Other presets are **1 + 0**, **5 + 0** and **10 + 5**.
@@ -204,7 +207,7 @@ The existing LAN invitation includes a private certificate and only works with t
 
 The browser uses the hosted service for private games.
 LAN hosting and custom native engine executables remain desktop features.
-The optional web engine is the single-thread Lite edition.
+The default web engine is the single-thread Lite edition.
 The opening book, studies, puzzles and preferences are local to the browser profile.
 Study imports and puzzle progress do not affect match statistics.
 Use **Save PGN** for a portable backup.

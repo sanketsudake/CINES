@@ -48,7 +48,7 @@ private:
     bool saveGame();
     void openHistory();
     void chooseNewGame();
-    void chooseGame(bool computer);
+    void chooseGame(bool fromComputerShortcut);
     void buildMenus();
     QWidget* buildSidePanel();
     void copyFenToClipboard();

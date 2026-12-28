@@ -10,24 +10,27 @@ Play chess offline against a friend or a computer on Linux, macOS and Windows.
 ## Try the web test build
 
 [Play CINES in a browser](https://playcines.ssudake.com/) on a computer or phone.
-Choose **Play computer** for a solo game or **Invite a friend** to send a private link.
-To play on one device, make the first move and pass the board.
+On a fresh board, move a white piece to play the computer at **Casual** level.
+Choose **Change settings** to change the side, difficulty or engine.
+Choose **Pass and play** for two players on one device or **Invite a friend** to send a private link.
 Choose **New game** to play with a clock.
 Use **Study** for puzzles, openings, PGN files and position setup.
 After playing a move, choose **More → Study** to review it or analyse the game.
 Use **Add to Home Screen** to play offline.
-The default engine works offline.
-For a stronger opponent, select **Stockfish 19** once while online and let it play a move.
-The web build loads the optional [Stockfish.js Lite engine](https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843) on demand.
+The browser loads [Stockfish 19 Lite](https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843) on the first search.
+Let it play one move online to cache it for offline use.
+If Stockfish is unavailable, the built-in engine can still play offline.
 See the [test build guide](docs/cross-platform.md) for instructions and limits.
 
 ## Start a game
 
-Choose **New game** and select two players or a computer opponent.
+On desktop, you start as White against the computer at **Casual** level.
+Choose **New game** to change settings or select **Two players**.
 Play White, Black or a random colour at one of four difficulty levels.
 The built-in opponent works without downloads.
-For stronger play, install [Stockfish](https://stockfishchess.org/download/) separately.
-CINES looks for it on your system, or you can select a trusted executable in the dialog.
+The desktop app uses [Stockfish](https://stockfishchess.org/download/) by default if it is installed.
+You can also select a trusted executable in the dialog.
+CINES remembers an explicit choice of **Built-in**.
 Resumed Stockfish games use the executable you selected on this device if it is still available.
 If the selection has been reset, CINES tells you when it uses the system installation.
 If the engine fails, the built-in opponent finishes the game.

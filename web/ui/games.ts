@@ -1,7 +1,12 @@
 import { freshClock, validClock, type Control, type Clock } from "./clock";
 import { count, hex, id, maxMoves } from "../shared/protocol";
 import { results, uci, type Result, type Rules } from "../shared/rules";
-import { levels, validOpponent, type Opponent } from "./opponent";
+import {
+  defaultOpponent,
+  levels,
+  validOpponent,
+  type Opponent,
+} from "./opponent";
 
 const active = "cines.game.v1";
 const archive = "cines.recent.v1";
@@ -102,7 +107,7 @@ function read(): LocalGame | null | undefined {
 
 export function restore(rules: Rules) {
   const game = read();
-  if (game === undefined) return newGame();
+  if (game === undefined) return newGame(defaultOpponent());
   if (!game) throw Error("Invalid game");
   if (!rules.load(game.moves, game.fen)) throw Error("Invalid position");
   game.result = outcome(game, rules);

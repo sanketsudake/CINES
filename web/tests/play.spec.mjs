@@ -902,6 +902,11 @@ test("local clocks add the increment, survive reload and stop on timeout", async
   await page.keyboard.press("t");
   await expect(page.locator("#readout")).toContainText("White to move. White");
   await expect(page.locator("#readout")).toContainText("Black 3:00.");
+  await page.keyboard.press("f");
+  await expect(page.locator("#board button").first()).toHaveAccessibleName(
+    /^h1/,
+  );
+  await click(page, "Flip");
   await move(page, "e2e4");
   await expect(page.locator("#undo")).toBeDisabled();
   await expect(page.locator("#review")).toBeHidden();
@@ -965,6 +970,32 @@ test("FEN editor starts a black move, restores numbering and protects against ba
   await expect(page.locator("#score")).toBeEmpty();
   await expect(page.locator("#status")).toHaveText("Black to move");
 });
+test("a draw with check is not mate and a terminal PGN variation is a study", async ({
+  page,
+}) => {
+  await load(page);
+  await click(page, "Study");
+  await click(page, "Set up position");
+  await page
+    .getByLabel("Position (FEN)")
+    .fill("7k/8/8/8/8/8/R7/K7 w - - 99 51");
+  await click(page, "Play position");
+  await move(page, "a2a8");
+  await expect(page.locator("#status")).toHaveText("Draw");
+  await expect(page.locator("#details")).not.toContainText("Checkmate");
+  await click(page, "More");
+  await click(page, "Study");
+  await click(page, "Open PGN");
+  await page
+    .getByLabel("Game notation")
+    .fill("1. e4 (1. f3 e5 2. g4 Qh4#) e5 *");
+  await click(page, "Open game");
+  await press(page.locator("#options .recent button").last());
+  await expect(page.locator("#status")).toHaveText("Starting position");
+  await openRecent(page);
+  await expect(page.locator("#options")).toContainText("1 completed");
+});
+
 test("PGN file and pasted studies keep variations and reject illegal lines", async ({
   page,
 }) => {
@@ -1041,6 +1072,13 @@ test("offline practice, progress and opening previews keep the game intact", asy
   await play("d8");
   await play("h4");
   await expect(page.locator("#options")).toContainText("Solved! 1 of 1200");
+  const puzzles = new Set();
+  for (let i = 0; i < 3; i++) {
+    await click(page, "Next puzzle");
+    await click(page, "Hint");
+    puzzles.add(await page.locator(".diagram").ariaSnapshot());
+  }
+  expect(puzzles.size).toBe(3);
   await click(page, "Puzzle list");
   await expect(page.locator("#options")).toContainText("Streak 1");
   await click(page, "Close");

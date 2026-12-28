@@ -595,8 +595,7 @@ function localMove(uci: string) {
   if (hint) cancelAnalysis();
   undone.length = 0;
   if (game.clock) {
-    game.clock[game.moves.length % 2 ? "black" : "white"] +=
-      game.clock.increment;
+    game.clock[whiteTurn(game) ? "white" : "black"] += game.clock.increment;
     timer.stop();
   }
   game.moves.push(uci);
@@ -861,7 +860,7 @@ function render() {
           ? "Resignation"
           : cause === "accepted"
             ? "Draw agreed"
-            : rules.check && result !== "*"
+            : rules.check && (rules.result === "1-0" || rules.result === "0-1")
               ? "Checkmate"
               : "";
     details = [reason, details].filter(Boolean).join(" · ");

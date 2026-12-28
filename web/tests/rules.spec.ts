@@ -3,10 +3,21 @@ import { readFileSync } from "node:fs";
 import { Rules } from "../shared/rules";
 import { command, id } from "../shared/protocol";
 import { valid } from "../ui/validate";
+import { parseStudy } from "../shared/study";
 import { lobby, apply, expire } from "../worker/room";
 
 const moduleBytes = readFileSync("dist/rules.wasm");
 const engine = () => new Rules(new WebAssembly.Module(moduleBytes));
+test("a saved custom position can be imported before the first move", () => {
+  const rules = engine();
+  const fen = "4k2r/8/8/8/8/8/8/4K3 b k - 0 12";
+  expect(rules.load([], fen)).toBe(true);
+  expect(parseStudy(engine(), rules.pgn()).main).toMatchObject({
+    fen,
+    moves: [],
+  });
+  expect(() => parseStudy(engine(), "*")).toThrow("No moves found");
+});
 test("the packaged engine handles en passant, castling, repetition and a new game", () => {
   const rules = engine();
   expect(rules.load(["e2e4", "a7a6", "e4e5", "d7d5", "e5d6"])).toBe(true);

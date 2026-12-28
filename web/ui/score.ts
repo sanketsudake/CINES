@@ -110,6 +110,15 @@ export function bindReplay(
         ?.focus();
       return;
     }
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      event.key.toLowerCase() === "f" &&
+      element("board").contains(document.activeElement)
+    ) {
+      button("flip").click();
+      return;
+    }
     const local = position();
     if (!local) return;
     const { ply: reviewing, length } = local;
@@ -118,13 +127,6 @@ export function bindReplay(
         event.preventDefault();
         takeBack(event.shiftKey);
       }
-      return;
-    }
-    if (
-      event.key.toLowerCase() === "f" &&
-      element("board").contains(document.activeElement)
-    ) {
-      button("flip").click();
       return;
     }
     if (reviewing !== undefined && event.key === "Escape") {

@@ -6,6 +6,7 @@ export interface Line {
   fen?: string;
   moves: string[];
   name: string;
+  pgn?: string;
   result: Result;
 }
 export interface Study {
@@ -71,6 +72,7 @@ export function parseStudy(rules: Rules, source: string): Study {
         (fields[1] === "b" ? "… " : ". ") +
         rules.san.slice(0, 6).join(" ");
       line.result = rules.result;
+      line.pgn = rules.pgn();
       ({ line, before } = parent);
       replayed += line.moves.length;
       if (replayed > 131072 || !rules.load(line.moves, line.fen))
@@ -108,7 +110,7 @@ export function parseStudy(rules: Rules, source: string): Study {
     }
   }
   if (stack.length) throw Error("Unclosed variation.");
-  if (!main.moves.length && (!end || end === "*"))
+  if (!main.moves.length && !main.fen && (!end || end === "*"))
     throw Error("No moves found.");
   const result = end ?? (header as Result | undefined);
   if (

@@ -24,7 +24,7 @@ export function openLine(line: Line, open: Open, source?: string) {
     fen: line.fen,
     moves: line.moves,
     result: line.result,
-    study: source,
+    study: source ?? line.pgn,
   });
 }
 

@@ -249,10 +249,11 @@ export async function puzzles(engine: Rules) {
   function next(previous = "") {
     if (guidedMode) level = guided();
     const list = matches();
+    const start = list.findIndex((p) => p.id === previous) + 1;
+    const ordered = list.slice(start).concat(list.slice(0, start));
     play(
-      list.find((p) => p.id !== previous && !stats.solved.has(p.id)) ??
-        list.find((p) => p.id !== previous) ??
-        list[0],
+      ordered.find((p) => p.id !== previous && !stats.solved.has(p.id)) ??
+        ordered[0],
     );
   }
   function play(p: (typeof all)[number]) {

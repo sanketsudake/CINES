@@ -109,6 +109,10 @@ export class Club extends DurableObject<Env> {
      CREATE INDEX IF NOT EXISTS deadlines ON rooms(due);
      CREATE TABLE IF NOT EXISTS decisions(room TEXT,decision TEXT PRIMARY KEY,request TEXT,response TEXT);
      CREATE INDEX IF NOT EXISTS by_room ON decisions(room);
+     CREATE TABLE IF NOT EXISTS receipts(
+       room TEXT, decision TEXT, request TEXT, response TEXT,
+       PRIMARY KEY(room,decision)
+     ) WITHOUT ROWID;
      CREATE TABLE IF NOT EXISTS players(player TEXT PRIMARY KEY,elo INTEGER,games INTEGER);
      CREATE TABLE IF NOT EXISTS matches(player TEXT PRIMARY KEY,room TEXT);
    `);
@@ -133,9 +137,12 @@ export class Club extends DurableObject<Env> {
         const receipts = moves.length
           ? this.sql
               .exec<{ n: number }>(
-                `SELECT COUNT(DISTINCT json_extract(response,'$.rev')) AS n FROM decisions
-           WHERE room=? AND json_extract(response,'$.game')=?
+                `SELECT COUNT(DISTINCT json_extract(response,'$.rev')) AS n FROM (
+             SELECT response FROM receipts WHERE room=? UNION ALL
+             SELECT response FROM decisions WHERE room=?
+           ) WHERE json_extract(response,'$.game')=?
            AND json_extract(response,'$.rev') BETWEEN 1 AND ?`,
+                key,
                 key,
                 game,
                 moves.length + Number(reason === "aborted"),
@@ -179,7 +186,8 @@ export class Club extends DurableObject<Env> {
   private save(r: Room) {
     if (limitReached(r)) interrupt(r, Date.now());
     this.sql.exec(
-      "INSERT OR REPLACE INTO rooms VALUES(?,?,?)",
+      `INSERT INTO rooms VALUES(?,?,?) ON CONFLICT(room)
+       DO UPDATE SET due=excluded.due, data=excluded.data`,
       r.state.room,
       deadline(r),
       JSON.stringify(r),
@@ -222,14 +230,17 @@ export class Club extends DurableObject<Env> {
       });
     }
   }
-  private schedule() {
+  private async schedule() {
+    // Check storage after hibernation too. An earlier wake is harmless.
+    const armed = await this.ctx.storage.getAlarm();
     let due =
       this.sql
         .exec<{ due: number }>("SELECT due FROM rooms ORDER BY due LIMIT 1")
         .toArray()[0]?.due ?? Infinity;
     for (const ws of this.sockets())
       due = Math.min(due, peer(ws).until || Infinity);
-    if (Number.isFinite(due)) void this.ctx.storage.setAlarm(due);
+    if (Number.isFinite(due) && (armed === null || due < armed))
+      await this.ctx.storage.setAlarm(due);
   }
   async alarm() {
     const now = Date.now();
@@ -254,13 +265,14 @@ export class Club extends DurableObject<Env> {
         this.checked.delete(key);
         this.ctx.storage.transactionSync(() => {
           this.sql.exec("DELETE FROM decisions WHERE room=?", key);
+          this.sql.exec("DELETE FROM receipts WHERE room=?", key);
           this.sql.exec("DELETE FROM matches WHERE room=?", key);
           this.sql.exec("DELETE FROM rooms WHERE room=?", key);
         });
         for (const ws of this.peers(key)) ws.close(1000, "Room expired");
       }
     }
-    this.schedule();
+    await this.schedule();
   }
   async fetch(req: Request) {
     if (this.ctx.getWebSockets().length >= 128)
@@ -276,7 +288,7 @@ export class Club extends DurableObject<Env> {
       web: req.headers.has("Origin"),
       presence,
     });
-    this.schedule();
+    await this.schedule();
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -437,7 +449,7 @@ export class Club extends DurableObject<Env> {
         error(ws, c.id);
         ws.close(1008);
       }
-      this.schedule();
+      await this.schedule();
       return;
     }
     let r = p.room === c.room ? this.read(p.room) : undefined;
@@ -472,7 +484,7 @@ export class Club extends DurableObject<Env> {
     if (decision < r.since && interrupt(r, decision)) {
       this.ctx.storage.transactionSync(() => this.save(r));
       this.publish(r);
-      this.schedule();
+      await this.schedule();
       return;
     }
     if (decision >= deadline(r)) {
@@ -486,12 +498,16 @@ export class Club extends DurableObject<Env> {
       return;
     }
     const oldKey = c.game + p.seat + c.id;
-    const key = p.room + oldKey;
+    // Read both pre-upgrade formats until the last old room expires.
     const prior = this.sql
       .exec<{ request: string; response: string }>(
-        "SELECT request,response FROM decisions WHERE room=? AND decision IN (?,?)",
+        `SELECT request,response FROM receipts WHERE room=? AND decision=?
+         UNION ALL SELECT request,response FROM decisions
+         WHERE room=? AND decision IN (?,?) LIMIT 1`,
         p.room,
-        key,
+        oldKey,
+        p.room,
+        p.room + oldKey,
         oldKey,
       )
       .toArray()[0];
@@ -530,9 +546,9 @@ export class Club extends DurableObject<Env> {
     };
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(
-        "INSERT INTO decisions VALUES(?,?,?,?)",
+        "INSERT INTO receipts VALUES(?,?,?,?)",
         p.room,
-        key,
+        oldKey,
         fingerprint,
         JSON.stringify(receipt),
       );
@@ -540,7 +556,7 @@ export class Club extends DurableObject<Env> {
     });
     send(ws, receipt);
     this.publish(r);
-    this.schedule();
+    await this.schedule();
   }
   private detach(ws: WebSocket, code?: number) {
     const p = peer(ws);

@@ -4,7 +4,7 @@ import { Rules } from "../shared/rules";
 import { command, id } from "../shared/protocol";
 import { reply, valid } from "../ui/validate";
 import { parseStudy } from "../shared/study";
-import { lobby, apply, expire } from "../worker/room";
+import { lobby, apply, checkedMove, expire } from "../worker/room";
 
 const moduleBytes = readFileSync("dist/rules.wasm");
 const engine = () => new Rules(new WebAssembly.Module(moduleBytes));
@@ -86,7 +86,10 @@ test("the deadline takes precedence over a move and increment", () => {
   expect(command(input.replace('"base":0', '"base":-1'))).toBeNull();
   for (const token of ["0.0", "0e1", "-0"])
     expect(command(input.replace('"base":0', '"base":' + token))).toBeNull();
-  expect(apply(room, move, "creator", 61000, rules, true)).toBe(false);
+  const legal = checkedMove(room, move, "creator", rules);
+  expect(legal).toBe("*");
+  expect(apply(room, move, "creator", 61000, legal, true)).toBe(false);
+  expect(room.state.moves).toEqual([]);
   expect(expire(room, 61000, rules)).toBe(true);
   expect(room.state).toMatchObject({
     rev: 1,
@@ -94,6 +97,44 @@ test("the deadline takes precedence over a move and increment", () => {
     reason: "flag",
     whiteMs: 0,
     moves: [],
+  });
+});
+
+test("the operation limit reserves a forced stop without a winner", () => {
+  const room = lobby({ initialMs: 0, incrementMs: 0, white: "creator" }, 1);
+  const s = room.state;
+  s.phase = "live";
+  s.assignment = id();
+  s.serial = 8191;
+  const move = command(
+    JSON.stringify({
+      v: 1,
+      type: "move",
+      id: id(),
+      room: s.room,
+      game: s.game,
+      base: 0,
+      uci: "e2e4",
+      offer: false,
+    }),
+  )!;
+  expect(
+    apply(
+      room,
+      move,
+      "creator",
+      100,
+      checkedMove(room, move, "creator", engine()),
+      true,
+    ),
+  ).toBe(true);
+  expect(s).toMatchObject({
+    serial: 8193,
+    rev: 2,
+    phase: "final",
+    reason: "aborted",
+    result: "*",
+    moves: ["e2e4"],
   });
 });
 

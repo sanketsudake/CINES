@@ -86,6 +86,8 @@ test("desktop and browser share a game, reject a replay and rotate a seat", asyn
   const token = a.send("move", move);
   const receipt = await a.take("receipt");
   expect(receipt.rev).toBe(1);
+  a.send("move", move);
+  expect((await a.take("error")).code).toBe("conflict");
   a.send("move", move, token);
   expect(await a.take("receipt")).toEqual(receipt);
   a.send("move", { ...move, uci: "d2d4" }, token);
@@ -150,16 +152,21 @@ test("a sleeping room wakes at flag fall without another move", async () => {
     invite,
     nextSecret: key(),
     white: "creator",
-    initialMs: 1000,
+    initialMs: 2000,
     incrementMs: 0,
   });
   const { room } = await a.take("bound");
   b.send("claim", { room, invite, nextSecret: key() });
-  await ready(a, b);
+  const game = await ready(a, b);
+  a.send("move", { ...game, base: 0, uci: "e2e4", offer: false });
+  await a.take("receipt");
+  const afterMove = await a.take("state");
+  expect(afterMove.moves).toEqual(["e2e4"]);
+  expect(afterMove.whiteMs).toBeLessThan(2000);
   expect(await a.take("state")).toMatchObject({
     phase: "final",
     reason: "flag",
-    result: "0-1",
-    whiteMs: 0,
+    result: "1-0",
+    blackMs: 0,
   });
 });

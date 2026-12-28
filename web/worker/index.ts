@@ -12,7 +12,16 @@ import {
   type Seat,
 } from "../shared/protocol";
 import { Rules } from "../shared/rules";
-import { apply, deadline, expire, lobby, type Room } from "./room";
+import {
+  apply,
+  checkedMove,
+  deadline,
+  expire,
+  interrupt,
+  limitReached,
+  lobby,
+  type Room,
+} from "./room";
 import { rating, finish } from "./ratings";
 
 interface Env {
@@ -43,6 +52,9 @@ const hash = (purpose: string, value: string) =>
     .digest("hex");
 const proves = (a: string, b?: string) =>
   !!b && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Scope the existing digests too, so active test rooms can still resume.
+const scoped = (r: Room, role: Seat | "invite", digest: string) =>
+  hash(r.state.room + ":" + role, digest);
 const peer = (ws: WebSocket): Peer => ws.deserializeAttachment();
 const send = (ws: WebSocket, msg: object) => {
   if (ws.readyState === 1) ws.send(JSON.stringify(msg));
@@ -109,9 +121,17 @@ export class Club extends DurableObject<Env> {
     const row = this.sql
       .exec<{ data: string }>("SELECT data FROM rooms WHERE room=?", key)
       .toArray()[0];
-    return row && JSON.parse(row.data);
+    if (!row) return;
+    const r: Room = JSON.parse(row.data);
+    if (!r.scoped) {
+      for (const role of ["creator", "guest", "invite"] as const)
+        if (r[role]) r[role] = scoped(r, role, r[role]);
+      r.scoped = true;
+    }
+    return r;
   }
   private save(r: Room) {
+    if (limitReached(r)) interrupt(r, Date.now());
     this.sql.exec(
       "INSERT OR REPLACE INTO rooms VALUES(?,?,?)",
       r.state.room,
@@ -247,27 +267,28 @@ export class Club extends DurableObject<Env> {
     let seat: Seat;
     if (create) {
       seat = "creator";
-      r.invite = hash("seat", c.invite);
+      r.invite = scoped(r, "invite", hash("seat", c.invite));
     } else if (
       c.type === "claim" &&
       s.phase === "waiting" &&
       !s.assignment &&
-      proves(hash("seat", c.invite), r.invite)
+      proves(scoped(r, "invite", hash("seat", c.invite)), r.invite)
     ) {
       seat = "guest";
       s.assignment = id();
       delete r.invite;
     } else if (c.type === "resume") {
       const current = hash("seat", c.secret);
-      if (proves(current, r.creator)) seat = "creator";
-      else if (proves(current, r.guest)) seat = "guest";
+      if (proves(scoped(r, "creator", current), r.creator)) seat = "creator";
+      else if (proves(scoped(r, "guest", current), r.guest)) seat = "guest";
       else return false;
       s.ready = s.ready.filter((name) => name !== seat);
       if (r.left === seat) delete r.left;
     } else return false;
     const key = hash("seat", c.nextSecret);
-    if ([r.creator, r.guest, r.invite].includes(key)) return false;
-    r[seat] = key;
+    for (const role of ["creator", "guest", "invite"] as const)
+      if (proves(scoped(r, role, key), r[role])) return false;
+    r[seat] = scoped(r, seat, key);
     if (!create) s.serial++;
     this.ctx.storage.transactionSync(() => this.save(r));
     this.bind(ws, r, seat, c.id);
@@ -323,8 +344,8 @@ export class Club extends DurableObject<Env> {
       now,
     );
     r.state.assignment = id();
-    r.creator = ticket.key;
-    r.guest = key;
+    r.creator = scoped(r, "creator", ticket.key);
+    r.guest = scoped(r, "guest", key);
     r.players = { creator: ticket.player, guest: player };
     this.ctx.storage.transactionSync(() => {
       for (const name of [ticket.player, player])
@@ -368,12 +389,42 @@ export class Club extends DurableObject<Env> {
       this.schedule();
       return;
     }
-    const r = p.room === c.room ? this.read(p.room) : undefined;
+    let r = p.room === c.room ? this.read(p.room) : undefined;
     if (!r || c.game !== r.state.game) {
       error(ws, c.id, "conflict");
       return;
     }
-    if (now >= deadline(r)) {
+    const result =
+      now < deadline(r) ? checkedMove(r, c, p.seat, this.engine) : undefined;
+    if (
+      r.state.initialMs &&
+      r.state.phase === "live" &&
+      (result !== undefined || c.type === "accept" || c.type === "resign")
+    ) {
+      // Worker time advances at I/O boundaries. Yield after replay and fence
+      // the seat and game again before the synchronous decision and write.
+      await scheduler.wait(1);
+      const current = peer(ws);
+      if (
+        ws.readyState !== 1 ||
+        current.room !== p.room ||
+        current.seat !== p.seat
+      )
+        return;
+      r = this.read(p.room);
+      if (!r || r.state.game !== c.game) {
+        error(ws, c.id, "conflict");
+        return;
+      }
+    }
+    const decision = Date.now();
+    if (decision < r.since && interrupt(r, decision)) {
+      this.ctx.storage.transactionSync(() => this.save(r));
+      this.publish(r);
+      this.schedule();
+      return;
+    }
+    if (decision >= deadline(r)) {
       error(ws, c.id, "closed");
       await this.alarm();
       return;
@@ -383,11 +434,14 @@ export class Club extends DurableObject<Env> {
       this.presence(r);
       return;
     }
-    const key = c.game + p.seat + c.id;
+    const oldKey = c.game + p.seat + c.id;
+    const key = p.room + oldKey;
     const prior = this.sql
       .exec<{ request: string; response: string }>(
-        "SELECT request,response FROM decisions WHERE decision=?",
+        "SELECT request,response FROM decisions WHERE room=? AND decision IN (?,?)",
+        p.room,
         key,
+        oldKey,
       )
       .toArray()[0];
     const fingerprint = hash(
@@ -404,8 +458,13 @@ export class Club extends DurableObject<Env> {
     const both = this.peers(p.room).some(
       (w) => peer(w).seat === other(p.seat!),
     );
-    if (!apply(r, c, p.seat, now, this.engine, both)) {
-      error(ws, c.id, "illegal");
+    if (!apply(r, c, p.seat, decision, result, both)) {
+      const stale = c.base !== undefined && c.base !== before.rev;
+      error(
+        ws,
+        c.id,
+        stale ? "conflict" : before.phase === "final" ? "closed" : "illegal",
+      );
       this.publish(r, [ws]);
       return;
     }

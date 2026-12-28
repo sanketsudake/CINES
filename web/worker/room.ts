@@ -15,6 +15,8 @@ export interface Room {
   created: number;
   since: number;
   matches: number;
+  firstSerial?: number;
+  scoped?: boolean;
   invite?: string;
   creator?: string;
   guest?: string;
@@ -33,6 +35,8 @@ export function lobby(
     created: parent?.created ?? now,
     since: now,
     matches: (parent?.matches ?? 0) + 1,
+    firstSerial: (parent?.state.serial ?? 0) + 1,
+    scoped: true,
     state: {
       v: 1,
       type: "state",
@@ -73,6 +77,37 @@ function end(s: State, reason: State["reason"], result: Result = "*") {
   s.reason = reason;
   s.result = result;
 }
+export function limitReached(r: Room) {
+  return r.state.serial - (r.firstSerial ?? 1) + 1 >= 8192;
+}
+
+export function interrupt(r: Room, now: number) {
+  const s = r.state;
+  if (s.phase === "waiting") {
+    s.phase = "closed";
+    s.reason = "cancelled";
+    s.ready = [];
+  } else if (s.phase === "live") {
+    end(s, "aborted");
+    s.rev++;
+  } else return false;
+  s.serial++;
+  r.since = now;
+  return true;
+}
+
+export function checkedMove(r: Room, c: Command, seat: Seat, engine: Rules) {
+  const s = r.state;
+  if (
+    c.type === "move" &&
+    c.game === s.game &&
+    s.phase === "live" &&
+    c.base === s.rev &&
+    seat === turn(s) &&
+    engine.load([...s.moves, c.uci])
+  )
+    return engine.result;
+}
 export function expire(r: Room, now: number, engine: Rules) {
   const s = r.state;
   if (s.phase !== "live") return false;
@@ -94,12 +129,18 @@ export function apply(
   c: Command,
   seat: Seat,
   now: number,
-  engine: Rules,
+  moveResult: Result | undefined,
   both: boolean,
 ) {
   const s = r.state,
     op = c.type;
-  if (s.game !== c.game || now >= deadline(r) || now < r.since) return false;
+  if (
+    s.game !== c.game ||
+    now >= deadline(r) ||
+    now < r.since ||
+    limitReached(r)
+  )
+    return false;
   if (s.phase === "waiting") {
     if (op === "cancel") {
       s.phase = "closed";
@@ -135,11 +176,10 @@ export function apply(
   } else if (s.phase === "live" && turn(s) === seat) {
     const field = active(s);
     if (op === "move") {
-      if (!engine.load([...s.moves, c.uci])) return false;
+      if (moveResult === undefined) return false;
       s.moves.push(c.uci);
-      const result = engine.result;
-      if (result !== "*")
-        end(s, result === "1/2-1/2" ? "draw" : "mate", result);
+      if (moveResult !== "*")
+        end(s, moveResult === "1/2-1/2" ? "draw" : "mate", moveResult);
       else if (c.offer) s.offers.push(s.rev + 1);
     } else if (op === "accept" && s.offers.at(-1) === s.rev)
       end(s, "accepted", "1/2-1/2");
@@ -156,5 +196,6 @@ export function apply(
     }
   } else return false;
   s.serial++;
+  if (limitReached(r)) interrupt(r, now);
   return true;
 }

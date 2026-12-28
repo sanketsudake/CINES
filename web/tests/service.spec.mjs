@@ -170,3 +170,52 @@ test("a sleeping room wakes at flag fall without another move", async () => {
     blackMs: 0,
   });
 });
+
+test("duplicate and excess open invitations do not cost the host a reconnect", async () => {
+  const settings = () => ({
+    invite: key(),
+    nextSecret: key(),
+    white: "creator",
+    initialMs: 0,
+    incrementMs: 0,
+  });
+  const first = settings();
+  const a = await open();
+  a.send("create", first);
+  const { room } = await a.take("bound");
+  const duplicate = await open();
+  duplicate.send("create", { ...settings(), invite: first.invite });
+  expect((await duplicate.take("error")).code).toBe("busy");
+  const second = await open();
+  second.send("create", settings());
+  expect((await second.take("bound")).room).not.toBe(room);
+  const excess = await open();
+  excess.send("create", settings());
+  expect((await excess.take("error")).code).toBe("busy");
+  a.ws.terminate();
+  const resume = await open("web/v1", site, {}, "cines.resume.v1");
+  resume.send("resume", { room, secret: first.nextSecret, nextSecret: key() });
+  expect((await resume.take("bound")).room).toBe(room);
+  const guest = await open();
+  guest.send("claim", { room, invite: first.invite, nextSecret: key() });
+  expect((await guest.take("bound")).seat).toBe("guest");
+});
+
+test("desktop sockets reject proof fields and the reconnect channel needs a seat", async () => {
+  for (const [path, origin, protocol] of [
+    ["v1", null, "cines.v1"],
+    ["web/v1", site, "cines.resume.v1"],
+  ]) {
+    const client = await open(path, origin, {}, protocol);
+    const closed = new Promise((resolve) => client.ws.once("close", resolve));
+    client.send("create", {
+      invite: key(),
+      nextSecret: key(),
+      white: "creator",
+      initialMs: 0,
+      incrementMs: 0,
+      ...(protocol === "cines.v1" ? { proof: "a" } : {}),
+    });
+    expect(await closed).toBe(1008);
+  }
+});

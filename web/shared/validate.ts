@@ -14,6 +14,7 @@ import type { Rules } from "./rules";
 const replyFields = new Map(
   Object.entries({
     bound: "id room seat",
+    challenge: "id sitekey",
     receipt: "id room game serial rev",
     error: "id code",
     presence: "room game status",
@@ -32,6 +33,9 @@ export function reply(raw: unknown) {
     Object.keys(m).length !== expected.length + 2 ||
     !expected.every((name: string) => Object.hasOwn(m, name)) ||
     ("id" in m && !hex(m.id)) ||
+    ("sitekey" in m &&
+      (typeof m.sitekey !== "string" ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(m.sitekey))) ||
     ("code" in m &&
       !["unavailable", "busy", "conflict", "illegal", "closed"].includes(
         m.code,

@@ -5,6 +5,7 @@ import {
   command,
   leaveCode,
   presenceProtocol,
+  resumeProtocol,
   id,
   active,
   other,
@@ -24,8 +25,17 @@ import {
   type Room,
 } from "./room";
 import { rating, finish } from "./ratings";
+import {
+  Admission,
+  socketAvailable,
+  newSeatLimit,
+  type SaveOptions,
+} from "./admission";
+import { verifyCreation } from "./verify";
 
 interface Env {
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET?: string;
   CHESS: DurableObjectNamespace<Club>;
   SITE: string;
   RANKED: string;
@@ -38,6 +48,10 @@ interface Ticket {
   at: number;
 }
 interface Peer {
+  resumeOnly?: boolean;
+  verifying?: boolean;
+  source?: string;
+  browser?: boolean;
   until: number;
   count: number;
   window: number;
@@ -86,7 +100,11 @@ export default {
       h.has("Authorization") ||
       h.has("Cookie") ||
       h.get("Upgrade")?.toLowerCase() !== "websocket" ||
-      (protocol !== "cines.v1" && !(web && protocol === presenceProtocol))
+      (protocol !== "cines.v1" &&
+        !(
+          web &&
+          (protocol === presenceProtocol || protocol === resumeProtocol)
+        ))
     )
       return new Response(null, { status: 403 });
     const source = h.get("CF-Connecting-IP") ?? "local";
@@ -100,6 +118,7 @@ export default {
 // transaction domain. There are no intervals or idle socket polls.
 export class Club extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
+  private admissions = new Admission(this.sql);
   private engine = new Rules(wasm);
   private checked = new Set<string>();
   constructor(ctx: DurableObjectState, env: Env) {
@@ -116,6 +135,7 @@ export class Club extends DurableObject<Env> {
      CREATE TABLE IF NOT EXISTS players(player TEXT PRIMARY KEY,elo INTEGER,games INTEGER);
      CREATE TABLE IF NOT EXISTS matches(player TEXT PRIMARY KEY,room TEXT);
    `);
+    ctx.storage.transactionSync(() => this.admissions.importRooms(Date.now()));
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
@@ -183,8 +203,9 @@ export class Club extends DurableObject<Env> {
     }
     return r;
   }
-  private save(r: Room) {
+  private save(r: Room, options: SaveOptions = {}) {
     if (limitReached(r)) interrupt(r, Date.now());
+    this.admissions.save(r, Date.now(), options);
     this.sql.exec(
       `INSERT INTO rooms VALUES(?,?,?) ON CONFLICT(room)
        DO UPDATE SET due=excluded.due, data=excluded.data`,
@@ -239,8 +260,10 @@ export class Club extends DurableObject<Env> {
         .toArray()[0]?.due ?? Infinity;
     for (const ws of this.sockets())
       due = Math.min(due, peer(ws).until || Infinity);
-    if (Number.isFinite(due) && (armed === null || due < armed))
+    if (Number.isFinite(due) && (armed === null || due < armed)) {
+      this.admissions.charge(1, Date.now());
       await this.ctx.storage.setAlarm(due);
+    }
   }
   async alarm() {
     const now = Date.now();
@@ -264,10 +287,15 @@ export class Club extends DurableObject<Env> {
       } else {
         this.checked.delete(key);
         this.ctx.storage.transactionSync(() => {
-          this.sql.exec("DELETE FROM decisions WHERE room=?", key);
-          this.sql.exec("DELETE FROM receipts WHERE room=?", key);
-          this.sql.exec("DELETE FROM matches WHERE room=?", key);
-          this.sql.exec("DELETE FROM rooms WHERE room=?", key);
+          this.admissions.release(key, now);
+          const deleted =
+            this.sql.exec("DELETE FROM decisions WHERE room=?", key)
+              .rowsWritten +
+            this.sql.exec("DELETE FROM receipts WHERE room=?", key)
+              .rowsWritten +
+            this.sql.exec("DELETE FROM matches WHERE room=?", key).rowsWritten +
+            this.sql.exec("DELETE FROM rooms WHERE room=?", key).rowsWritten;
+          this.admissions.charge(deleted, now);
         });
         for (const ws of this.peers(key)) ws.close(1000, "Room expired");
       }
@@ -275,13 +303,29 @@ export class Club extends DurableObject<Env> {
     await this.schedule();
   }
   async fetch(req: Request) {
-    if (this.ctx.getWebSockets().length >= 128)
+    const sockets = this.ctx.getWebSockets();
+    const protocol = req.headers.get("Sec-WebSocket-Protocol");
+    const resumeOnly = protocol === resumeProtocol;
+    if (
+      !socketAvailable(
+        sockets.length,
+        sockets.filter((w) => !peer(w).seat).length,
+        resumeOnly,
+      )
+    ) {
+      this.admissions.refused(Date.now());
       return new Response(null, { status: 503 });
+    }
     const [client, server] = Object.values(new WebSocketPair());
-    const presence =
-      req.headers.get("Sec-WebSocket-Protocol") === presenceProtocol;
+    const presence = resumeOnly || protocol === presenceProtocol;
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
+      source: this.admissions.source(
+        req.headers.get("CF-Connecting-IP") ?? "local",
+        Date.now(),
+      ),
+      resumeOnly,
+      browser: req.headers.get("Origin") === this.env.SITE,
       until: Date.now() + 5000,
       count: 0,
       window: Date.now(),
@@ -293,7 +337,7 @@ export class Club extends DurableObject<Env> {
       status: 101,
       webSocket: client,
       headers: {
-        "Sec-WebSocket-Protocol": presence ? presenceProtocol : "cines.v1",
+        "Sec-WebSocket-Protocol": protocol!,
       },
     });
   }
@@ -310,7 +354,14 @@ export class Club extends DurableObject<Env> {
         });
         old.close(1008, "Seat resumed");
       }
-    ws.serializeAttachment({ ...p, ticket: undefined, room, seat, until: 0 });
+    ws.serializeAttachment({
+      ...p,
+      source: undefined,
+      ticket: undefined,
+      room,
+      seat,
+      until: 0,
+    });
     send(ws, { v: 1, type: "bound", room, seat, id: requestId });
   }
   private available() {
@@ -338,6 +389,7 @@ export class Club extends DurableObject<Env> {
       seat = "guest";
       s.assignment = id();
       delete r.invite;
+      delete r.abandoned;
     } else if (c.type === "resume") {
       const current = hash("seat", c.secret);
       if (proves(scoped(r, "creator", current), r.creator)) seat = "creator";
@@ -345,6 +397,7 @@ export class Club extends DurableObject<Env> {
       else return false;
       s.ready = s.ready.filter((name) => name !== seat);
       if (r.left === seat) delete r.left;
+      delete r.abandoned;
     } else return false;
     const key = hash("seat", c.nextSecret);
     for (const role of ["creator", "guest", "invite"] as const)
@@ -352,7 +405,11 @@ export class Club extends DurableObject<Env> {
     r[seat] = scoped(r, seat, key);
     r.attached = [...new Set([...(r.attached ?? []), seat])];
     if (!create) s.serial++;
-    this.ctx.storage.transactionSync(() => this.save(r));
+    this.ctx.storage.transactionSync(() => {
+      if (create) this.admissions.start(s.room, now, peer(ws).source, c.invite);
+      if (c.type === "claim") this.admissions.paired(s.room, now);
+      this.save(r, { fresh: create });
+    });
     this.bind(ws, r, seat, c.id);
     this.publish(r);
     this.presence(r);
@@ -413,7 +470,8 @@ export class Club extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       for (const name of [ticket.player, player])
         this.sql.exec("INSERT INTO matches VALUES(?,?)", name, r.state.room);
-      this.save(r);
+      this.admissions.start(r.state.room, now);
+      this.save(r, { fresh: true });
     });
     this.bind(first, r, "creator", ticket.id);
     this.bind(ws, r, "guest", c.id);
@@ -427,9 +485,13 @@ export class Club extends DurableObject<Env> {
       p.count = 0;
       p.window = now;
     }
-    const c = typeof raw === "string" && command(raw);
+    const c =
+      typeof raw === "string" &&
+      command(raw, !!p.browser && p.presence && !p.seat && !p.resumeOnly);
     if (
       !c ||
+      (p.resumeOnly && !p.seat && c.type !== "resume") ||
+      p.verifying ||
       ++p.count > 10 ||
       p.ticket ||
       (p.until && now >= p.until) ||
@@ -440,12 +502,65 @@ export class Club extends DurableObject<Env> {
     }
     ws.serializeAttachment(p);
     if (!p.room || !p.seat) {
+      if (c.type === "claim" && this.sockets().length > newSeatLimit) {
+        this.admissions.refused(now);
+        error(ws, c.id, "busy");
+        ws.close(1008);
+        return;
+      }
+      if (c.type === "create" || c.type === "queue") {
+        const check = () =>
+          this.admissions.check(
+            Date.now(),
+            this.sockets().length,
+            p.source,
+            c.invite,
+          );
+        const status = check();
+        const sitekey = this.env.TURNSTILE_SITE_KEY,
+          secret = this.env.TURNSTILE_SECRET;
+        if (
+          status === "verify" &&
+          sitekey &&
+          secret &&
+          p.browser &&
+          p.presence &&
+          c.type === "create"
+        ) {
+          if (!c.proof) {
+            send(ws, { v: 1, type: "challenge", id: c.id, sitekey });
+            ws.close(1000);
+            return;
+          }
+          ws.serializeAttachment({ ...p, verifying: true });
+          const verified = await verifyCreation(
+            secret,
+            c.proof,
+            new URL(this.env.SITE).hostname,
+            c.id,
+          );
+          if (ws.readyState !== 1) return;
+          if (!verified || Date.now() >= p.until || check() === "busy") {
+            this.admissions.refused(Date.now());
+            error(ws, c.id, "busy");
+            ws.close(1008);
+            return;
+          }
+          ws.serializeAttachment(p);
+        } else if (status !== "allow") {
+          this.admissions.refused(now);
+          error(ws, c.id, "busy");
+          ws.close(1008);
+          return;
+        }
+      }
       const ok =
         c.type === "queue" || c.type === "profile"
           ? this.match(ws, c, now)
           : ["create", "claim", "resume"].includes(c.type) &&
-            this.login(ws, c, now);
+            this.login(ws, c, Date.now());
       if (!ok) {
+        this.admissions.refused(now);
         error(ws, c.id);
         ws.close(1008);
       }
@@ -521,6 +636,13 @@ export class Club extends DurableObject<Env> {
       this.publish(r, [ws]);
       return;
     }
+    if (
+      c.type === "rematch" &&
+      this.admissions.check(decision, this.sockets().length) !== "allow"
+    ) {
+      error(ws, c.id, "busy");
+      return;
+    }
     const before = r.state;
     const both = this.peers(p.room).some(
       (w) => peer(w).seat === other(p.seat!),
@@ -552,7 +674,9 @@ export class Club extends DurableObject<Env> {
         fingerprint,
         JSON.stringify(receipt),
       );
-      this.save(r);
+      if (before.game !== r.state.game)
+        this.admissions.start(p.room!, decision);
+      this.save(r, { receipt: true });
     });
     send(ws, receipt);
     this.publish(r);
@@ -567,6 +691,12 @@ export class Club extends DurableObject<Env> {
     const r = this.read(p.room, p.seat);
     if (!r) return;
     r.attached = r.attached?.filter((seat) => seat !== p.seat);
+    if (
+      r.state.phase === "waiting" &&
+      !r.state.assignment &&
+      p.seat === "creator"
+    )
+      r.abandoned = Date.now() + 60000;
     if (r.state.ready.includes(p.seat)) {
       r.state.ready = [];
       r.state.serial++;
@@ -582,8 +712,10 @@ export class Club extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket, code: number) {
     this.detach(ws, code);
     if (ws.readyState === 2) ws.close(1000);
+    await this.schedule();
   }
   async webSocketError(ws: WebSocket) {
     this.detach(ws);
+    await this.schedule();
   }
 }

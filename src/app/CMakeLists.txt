@@ -35,6 +35,7 @@ qt_add_library(cines_app STATIC
   Engine.hpp
   NewGameDialog.cpp
   NewGameDialog.hpp
+  PieceChoice.hpp
   MainWindow.cpp
   MainWindow.hpp
   BoardScene.cpp

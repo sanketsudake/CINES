@@ -4,6 +4,7 @@
 #include "BoardView.hpp"
 #include "Client.hpp"
 #include "GameController.hpp"
+#include "PieceChoice.hpp"
 #include "PromotionDialog.hpp"
 #include "Server.hpp"
 
@@ -89,8 +90,7 @@ private:
         card->setEchoMode(QLineEdit::Password);
         card->setPlaceholderText(tr("Paste the private link or code"));
         fields->addRow(tr("&Invitation"), card);
-        auto* colour = new QComboBox;
-        colour->addItems({tr("White"), tr("Black")});
+        auto* colour = new PieceChoice;
         fields->addRow(tr("Play &as"), colour);
         auto* minutes = new QSpinBox;
         minutes->setRange(0, 1440);
@@ -162,7 +162,7 @@ private:
                 invitation_ = net::randomHex(32);
             }
             enter(target);
-            client_.create(target, invitation_, colour->currentIndex() == 0, minutes->value() * 60,
+            client_.create(target, invitation_, colour->playAsWhite(), minutes->value() * 60,
                 minutes->value() ? extra->value() : 0);
         });
         return form;

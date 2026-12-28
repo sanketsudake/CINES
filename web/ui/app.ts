@@ -185,7 +185,11 @@ function store() {
 
 function switchGame(next: LocalGame, discard = false) {
   if (session) return;
-  if (!discard && unsaved && (game.moves.length || game.finish)) {
+  if (
+    !discard &&
+    unsaved &&
+    (game.moves.length || game.finish || game.fen || game.study || game.clock)
+  ) {
     confirmAction(
       "Replace unsaved game?",
       "This device could not save the game. Save a PGN first to keep a copy.",
@@ -999,6 +1003,28 @@ async function main() {
   }
   board = new Board(element("board"), move);
   marks = new Marks(element("board"));
+  element("board").addEventListener("keydown", (event) => {
+    if (
+      event.key.toLowerCase() !== "t" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    event.preventDefault();
+    const turn = element("status").textContent;
+    const time = (white: boolean) =>
+      element(white === flipped ? "top" : "bottom").querySelector("time")!
+        .textContent;
+    const readout = time(true)
+      ? "White " + time(true) + ". Black " + time(false) + "."
+      : "No clock.";
+    const output = element("readout");
+    output.textContent = "";
+    requestAnimationFrame(() => {
+      output.textContent = turn + ". " + readout;
+    });
+  });
   button("close").onclick = close;
   sheet.oncancel = close;
   button("online").onclick = () => (session ? leavePrompt() : join());
@@ -1043,7 +1069,7 @@ async function main() {
   button("help").onclick = () => {
     dialog(
       "How to play",
-      "Tap a piece and then a highlighted square, or drag the piece. Press F6 to focus the board. Use arrow keys and Enter to play. Press Escape to clear a selection.",
+      "Tap a piece and then a highlighted square, or drag the piece. Press F6 to focus the board. Use arrow keys and Enter to play. Press T for the turn and clocks. Press Escape to clear a selection.",
     );
     const text = document.createElement("p");
     text.textContent =
@@ -1053,6 +1079,10 @@ async function main() {
     tools.textContent =
       "Use More for hints, results and recent local games. Select a move to review it. Use the arrows to step through the game. Choose Back to game to resume or More → Play from here to try a line on a copy.";
     options.append(tools);
+    const studyHelp = document.createElement("p");
+    studyHelp.textContent =
+      "Choose Study for puzzles, openings, game analysis and the position editor. In timed local games, hints, study and takebacks are off. The local clock pauses when you switch tabs. Use More for board settings and markings.";
+    options.append(studyHelp);
     const captures = document.createElement("p");
     captures.textContent =
       "Each player’s row shows the pieces they captured. A plus sign shows how many points that player is ahead. A pawn is worth 1, a knight or bishop 3, a rook 5 and a queen 9.";

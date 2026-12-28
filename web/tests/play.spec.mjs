@@ -872,6 +872,10 @@ test("local clocks add the increment, survive reload and stop on timeout", async
   await click(page, "3 + 2");
   await click(page, "Pass and play");
   await expect(page.locator("#top time")).toHaveText("3:00");
+  await square(page, "e2").focus();
+  await page.keyboard.press("t");
+  await expect(page.locator("#readout")).toContainText("White to move. White");
+  await expect(page.locator("#readout")).toContainText("Black 3:00.");
   await move(page, "e2e4");
   await expect(page.locator("#undo")).toBeDisabled();
   await expect(page.locator("#review")).toBeHidden();
@@ -944,7 +948,14 @@ test("PGN file and pasted studies keep variations and reject illegal lines", asy
   await click(page, "Study");
   await click(page, "Open PGN");
   const field = page.getByLabel("Game notation");
-  await field.fill("1. e4 e5 (1... c5 2. Qh9) *");
+  await field.fill("1. e4");
+  await click(page, "Comment");
+  await page.keyboard.insertText("Centre");
+  await expect(field).toHaveValue("1. e4 {Centre} ");
+  await field.fill("1. e4 e5");
+  await click(page, "Variation");
+  await page.keyboard.insertText("1... c5 2. Qh9");
+  await expect(field).toHaveValue("1. e4 e5 (1... c5 2. Qh9) ");
   await click(page, "Open game");
   await expect(page.locator("#options [role=status]")).toContainText(
     "Cannot play Qh9",

@@ -41,6 +41,18 @@ export function editor(open: Open, original = "") {
   options.append(file);
   const field = input("Game notation", original);
   field.rows = 6;
+  const edits = grid();
+  function enclose(left: string, right: string) {
+    reset();
+    const from = field.selectionStart,
+      to = field.selectionEnd;
+    const selection = field.value.slice(from, to);
+    field.setRangeText(" " + left + selection + right + " ", from, to);
+    field.focus();
+    field.setSelectionRange(from + 2, from + 2 + selection.length);
+  }
+  action("Comment", () => enclose("{", "}"), "", edits);
+  action("Variation", () => enclose("(", ")"), "", edits);
   const status = message();
   const lines = document.createElement("div");
   lines.className = "recent";

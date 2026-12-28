@@ -35,6 +35,24 @@ for (const lib of ["core", "app", "share", "haptics", "ios", "android"]) {
     "\n@capacitor/" + lib + "\n" + readFileSync(license, "utf8"),
   );
 }
+// Keep the upstream worker and WASM together, outside the initial offline download.
+for (const ext of ["js", "wasm"]) {
+  const file = "stockfish-19-lite-single." + ext;
+  cpSync("node_modules/stockfish/bin/" + file, "dist/engines/19.0.2/" + file);
+}
+appendFileSync(
+  "dist/NOTICE.txt",
+  [
+    "",
+    "Optional Stockfish.js 19 Lite single-thread engine (npm stockfish 19.0.2)",
+    "Copyright 2026 Chess.com, LLC and the Stockfish contributors. GNU GPL v3.",
+    "Unmodified engine and WebAssembly worker. Corresponding source and build instructions",
+    "https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843",
+    "Neural network by Chris Bao (sscg13)",
+    "https://tests.stockfishchess.org/nns?network_name=nn-61e7af4bb97d",
+    readFileSync("node_modules/stockfish/Copying.txt", "utf8"),
+  ].join("\n"),
+);
 await build({
   entryPoints: {
     play: "ui/app.ts",
@@ -68,7 +86,10 @@ writeFileSync(
   'const version="cines-' +
     revision +
     '",files=' +
-    JSON.stringify(["/", ...files.map(versioned)]) +
+    JSON.stringify([
+      "/",
+      ...files.filter((f) => !f.startsWith("/engines/")).map(versioned),
+    ]) +
     ";\n" +
     worker,
 );

@@ -1083,3 +1083,72 @@ test("board marks follow flips and clear on moves, settings survive reload", asy
     await expect(page.locator("#marks circle")).toHaveCount(0);
   }
 });
+
+test("Stockfish Lite loads on demand and plays from the cached worker offline", async ({
+  page,
+  context,
+}, info) => {
+  const resources = [];
+  context.on("request", (r) => {
+    if (r.url().includes("/engines/")) resources.push(r.url());
+  });
+  await load(page);
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await click(page, "Play computer");
+  await expect(page.getByRole("button", { name: "Built-in" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(resources).toEqual([]);
+  await click(page, "Stockfish 19");
+  await press(page.getByRole("radio", { name: "Black" }));
+  await page.screenshot({ path: info.outputPath("stockfish.png") });
+  await click(page, "Start game");
+  await expect(page.locator("#status")).toHaveText("Your turn", {
+    timeout: 15000,
+  });
+  await expect(page.locator("#mode")).toContainText("Stockfish 19");
+  await expect(page.locator("#score button")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async () =>
+          !!(await caches.match(
+            "/engines/19.0.2/stockfish-19-lite-single.wasm",
+          )),
+      ),
+    )
+    .toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator("#status")).toHaveText("Your turn");
+  await move(page, "a7a6");
+  await expect(page.locator("#score button")).toHaveCount(3);
+  await expect(page.locator("#mode")).toContainText("Stockfish 19");
+});
+
+test("an unavailable Stockfish engine falls back to the built-in worker", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const WorkerImpl = window.Worker;
+    window.Worker = class extends WorkerImpl {
+      constructor(url, options) {
+        if (String(url).includes("/engines/"))
+          throw Error("Simulated load failure");
+        super(url, options);
+      }
+    };
+  });
+  await load(page);
+  await click(page, "Play computer");
+  await click(page, "Stockfish 19");
+  await click(page, "Start game");
+  await move(page, "d2d4");
+  await expect(page.locator("#score button")).toHaveCount(2);
+  await expect(page.locator("#details")).toContainText(
+    "Using the built-in engine",
+  );
+});

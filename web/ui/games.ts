@@ -173,7 +173,8 @@ export function gameTitle(game: LocalGame) {
   if (game.fen) return "Custom position";
   const player = game.opponent;
   return player
-    ? levels[player.level] +
+    ? (player.stockfish ? "Stockfish · " : "") +
+        levels[player.level] +
         " · You as " +
         (player.humanWhite ? "White" : "Black")
     : "Pass and play";

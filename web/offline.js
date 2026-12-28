@@ -48,13 +48,35 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(board(request));
     return;
   }
+  if (/^\/engines\/19\.0\.2\/stockfish-19-lite-single\.(js|wasm)$/.test(path)) {
+    event.respondWith(
+      (async () => {
+        const hit = await caches.match(request);
+        if (hit) return hit;
+        const response = await fetch(request);
+        if (response.status === 200 && !response.redirected) {
+          const copy = response.clone();
+          // Caching is optional. A full store must not prevent online play.
+          try {
+            await (await caches.open(version)).put(request, copy);
+          } catch {}
+        }
+        return response;
+      })(),
+    );
+    return;
+  }
   if (files.includes(path)) {
     event.respondWith(
       caches
         .match(request, { cacheName: version })
         .then((hit) => hit || fetch(request)),
     );
-  } else if (/^\/(computer\.js|rules\.wasm)(\?v=[0-9a-f]{16})?$/.test(path)) {
+  } else if (
+    /^\/(computer\.js|study\.js|rules\.wasm|openings\.tsv|puzzles\.tsv)(\?v=[0-9a-f]{16})?$/.test(
+      path,
+    )
+  ) {
     event.respondWith(
       caches.match(request).then((hit) => hit || fetch(request)),
     );

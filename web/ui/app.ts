@@ -58,6 +58,11 @@ const search = new Search();
 let session: Session | undefined;
 let current = "";
 let unsaved = false;
+let engineNotice = "";
+function fallback() {
+  if (game.opponent) game.opponent.stockfish = false;
+  engineNotice = "Stockfish unavailable. Using the built-in engine.";
+}
 let reviewing: number | undefined;
 let hint = "";
 const undone: string[][] = [];
@@ -162,6 +167,8 @@ function suggest() {
       render();
     },
     game.fen,
+    game.opponent?.stockfish,
+    fallback,
   );
 }
 
@@ -201,6 +208,7 @@ function switchGame(next: LocalGame, discard = false) {
   cancelAnalysis();
   reviewing = undefined;
   undone.length = 0;
+  engineNotice = "";
   game = next;
   store();
   leave();
@@ -365,6 +373,23 @@ function computer(control?: Control) {
     game.opponent?.humanWhite === false ? "Black" : "White",
   );
   const level = chooseLevel(options, game.opponent?.level ?? 1);
+  const engines = grid();
+  engines.setAttribute("role", "group");
+  engines.setAttribute("aria-label", "Engine");
+  let strong = game.opponent?.stockfish === true;
+  const builtIn = action("Built-in", () => choose(false), "choice", engines);
+  const fish = action("Stockfish 19", () => choose(true), "choice", engines);
+  const notice = document.createElement("p");
+  notice.textContent =
+    "Stockfish Lite runs on this device. The first use needs a 1.9 MB download in the browser.";
+  options.append(notice);
+  function choose(value: boolean) {
+    strong = value;
+    builtIn.setAttribute("aria-pressed", String(!value));
+    fish.setAttribute("aria-pressed", String(value));
+    notice.hidden = !value;
+  }
+  choose(strong);
   const getTime = timePicker(options, control);
   action(
     "Start game",
@@ -378,6 +403,7 @@ function computer(control?: Control) {
             humanWhite:
               choice === "Random" ? Math.random() < 0.5 : choice === "White",
             level: level.valueAsNumber,
+            stockfish: strong,
           },
           clock,
         ),
@@ -846,6 +872,8 @@ function render() {
     : "";
   if (element("presence").textContent !== presence)
     element("presence").textContent = presence;
+  if (engineNotice && !net && !ended && reviewing === undefined)
+    details = [details, engineNotice].filter(Boolean).join(" ");
   if (element("details").textContent !== details)
     element("details").textContent = details;
   element("mode").textContent =
@@ -856,7 +884,8 @@ function render() {
           ? "Rated · 5 + 3"
           : "Private room"
         : opponent
-          ? "Computer · " + levels[opponent.level]
+          ? (opponent.stockfish ? "Stockfish 19 · " : "Computer · ") +
+            levels[opponent.level]
           : "Pass and play";
   button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
   button("online").disabled = false;
@@ -937,7 +966,15 @@ function render() {
   );
   scheduleClocks();
   if (thinking && opponent)
-    search.request(local, opponent.level, localMove, render, game.fen);
+    search.request(
+      local,
+      opponent.level,
+      localMove,
+      render,
+      game.fen,
+      opponent.stockfish,
+      fallback,
+    );
 }
 async function main() {
   // The recovery link bypasses pre-versioned caches. Keep reloads on the offline start URL.

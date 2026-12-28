@@ -1,0 +1,109 @@
+name: CINES test builds
+
+on:
+  push:
+    branches: [master, feat/cines-2-cross-platform]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  CINES_RANKED: "off"
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: emscripten-core/emsdk
+          ref: 5eb0bde7585670252e8ba05e9d361627bffd08b5
+          path: build/emsdk
+          persist-credentials: false
+      - name: Install Emscripten
+        working-directory: build/emsdk
+        run: |
+          ./emsdk install 6.0.9
+          ./emsdk activate 6.0.9
+          echo "$PWD/upstream/emscripten" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit --only-shell
+      - run: npm test
+      - run: npx playwright test --browser=webkit tests/play.spec.mjs
+      - run: CINES_TOUCH=1 npx playwright test tests/play.spec.mjs
+      - run: npx wrangler deploy --dry-run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cines-web-test
+          path: web/dist
+          if-no-files-found: error
+
+  mobile:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+            artifact: web/android/app/build/outputs/apk/debug/app-debug.apk
+          - platform: ios
+            runner: macos-26-intel
+            artifact: web/CINES-Simulator.zip
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: cines-web-test
+          path: web/dist
+      - run: npm ci
+      - run: npm run native -- ${{ matrix.platform }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Android debug APK
+        if: matrix.platform == 'android'
+        working-directory: web/android
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+          ./gradlew --no-daemon assembleDebug
+      - name: Build iOS simulator app
+        if: matrix.platform == 'ios'
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../build/DerivedData \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent ../build/DerivedData/Build/Products/Debug-iphonesimulator/App.app CINES-Simulator.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cines-${{ matrix.platform }}-test
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error

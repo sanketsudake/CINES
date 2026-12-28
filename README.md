@@ -7,6 +7,20 @@ Play chess offline against a friend or a computer on Linux, macOS and Windows.
   <img alt="CINES chessboard after White castles kingside" src="screenshot/board.png">
 </picture>
 
+## Try the web test build
+
+[Play CINES in a browser](https://playcines.ssudake.com/) on a computer or phone.
+Choose **Play computer** for a solo game or **Invite a friend** to send a private link.
+To play on one device, make the first move and pass the board.
+Choose **New game** to play with a clock.
+Use **Study** for puzzles, openings, PGN files and position setup.
+After playing a move, choose **More → Study** to review it or analyse the game.
+Use **Add to Home Screen** to play offline.
+The default engine works offline.
+For a stronger opponent, select **Stockfish 19** once while online and let it play a move.
+The web build loads the optional [Stockfish.js Lite engine](https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843) on demand.
+See the [test build guide](docs/cross-platform.md) for instructions and limits.
+
 ## Start a game
 
 Choose **New game** and select two players or a computer opponent.

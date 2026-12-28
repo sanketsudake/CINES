@@ -57,7 +57,7 @@ Never treat a header, a source IP or a discovery label as seat authentication.
   The desktop client checks for the exact DNS name in the certificate.
   For `playcines.ssudake.com` on port 443 only, it also accepts the Cloudflare zone certificate name `*.ssudake.com`.
   Qt must still validate the chain and the hostname.
-  The test Worker has a separate browser endpoint.
+  The [test Worker](../../docs/cross-platform.md) has a separate browser endpoint.
   An imported invitation must match an endpoint the user has selected.
   Never let a link silently redirect a credential or initiate contact with a local service.
 - For LAN, show a pairing card on the host and transfer it in person or through an authenticated private channel.

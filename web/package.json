@@ -1,0 +1,34 @@
+{
+  "name": "cines-play",
+  "version": "2.5.0-dev.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && tsc -p worker && node build.mjs",
+    "test": "playwright test --grep-invert service.spec.mjs && playwright test service.spec.mjs --pass-with-no-tests",
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var SITE:http://127.0.0.1:8787 --var RANKED:on",
+    "deploy:test": "node deploy.mjs",
+    "native": "node native.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/ios": "9.2.1",
+    "@capacitor/share": "9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1",
+    "@cloudflare/workers-types": "5.20261223.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3",
+    "sharp": "0.35.6",
+    "stockfish": "19.0.2",
+    "typescript": "7.1.2",
+    "wrangler": "4.177.0",
+    "ws": "8.23.4"
+  }
+}

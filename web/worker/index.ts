@@ -1,0 +1,573 @@
+import { DurableObject } from "cloudflare:workers";
+import { createHash, timingSafeEqual } from "node:crypto";
+import wasm from "../dist/rules.wasm";
+import {
+  command,
+  leaveCode,
+  presenceProtocol,
+  id,
+  active,
+  other,
+  type Command,
+  type Seat,
+} from "../shared/protocol";
+import { Rules } from "../shared/rules";
+import {
+  apply,
+  checkedMove,
+  deadline,
+  expire,
+  interrupt,
+  limitReached,
+  lobby,
+  recover,
+  type Room,
+} from "./room";
+import { rating, finish } from "./ratings";
+
+interface Env {
+  CHESS: DurableObjectNamespace<Club>;
+  SITE: string;
+  RANKED: string;
+  JOIN: RateLimit;
+}
+interface Ticket {
+  id: string;
+  player: string;
+  key: string;
+  at: number;
+}
+interface Peer {
+  until: number;
+  count: number;
+  window: number;
+  web: boolean;
+  presence: boolean;
+  room?: string;
+  seat?: Seat;
+  ticket?: Ticket;
+}
+const hash = (purpose: string, value: string) =>
+  createHash("sha256")
+    .update(purpose + ":" + value)
+    .digest("hex");
+const proves = (a: string, b?: string) =>
+  !!b && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Scope the existing digests too, so active test rooms can still resume.
+const scoped = (r: Room, role: Seat | "invite", digest: string) =>
+  hash(r.state.room + ":" + role, digest);
+const peer = (ws: WebSocket): Peer => ws.deserializeAttachment();
+const send = (ws: WebSocket, msg: object) => {
+  if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+};
+const error = (ws: WebSocket, id: string, code = "unavailable") =>
+  send(ws, { v: 1, type: "error", id, code });
+
+export default {
+  async fetch(req: Request, env: Env) {
+    const url = new URL(req.url),
+      h = req.headers,
+      origin = h.get("Origin");
+    const protocol = h.get("Sec-WebSocket-Protocol");
+    const desktop = url.pathname === "/cines/v1" && origin === null;
+    const web =
+      url.pathname === "/cines/web/v1" &&
+      !!origin &&
+      [
+        env.SITE,
+        "capacitor://cines.localhost",
+        "https://cines.localhost",
+      ].includes(origin);
+    if (
+      req.method !== "GET" ||
+      url.origin !== env.SITE ||
+      url.search ||
+      (!desktop && !web) ||
+      h.has("Authorization") ||
+      h.has("Cookie") ||
+      h.get("Upgrade")?.toLowerCase() !== "websocket" ||
+      (protocol !== "cines.v1" && !(web && protocol === presenceProtocol))
+    )
+      return new Response(null, { status: 403 });
+    const source = h.get("CF-Connecting-IP") ?? "local";
+    if (!(await env.JOIN.limit({ key: source })).success)
+      return new Response(null, { status: 429 });
+    return env.CHESS.getByName("club-v1").fetch(req);
+  },
+} satisfies ExportedHandler<Env>;
+
+// A bounded club keeps both seats, queue and Elo in one synchronous
+// transaction domain. There are no intervals or idle socket polls.
+export class Club extends DurableObject<Env> {
+  private sql = this.ctx.storage.sql;
+  private engine = new Rules(wasm);
+  private checked = new Set<string>();
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql.exec(`
+     CREATE TABLE IF NOT EXISTS rooms(room TEXT PRIMARY KEY,due INTEGER NOT NULL,data TEXT NOT NULL);
+     CREATE INDEX IF NOT EXISTS deadlines ON rooms(due);
+     CREATE TABLE IF NOT EXISTS decisions(room TEXT,decision TEXT PRIMARY KEY,request TEXT,response TEXT);
+     CREATE INDEX IF NOT EXISTS by_room ON decisions(room);
+     CREATE TABLE IF NOT EXISTS players(player TEXT PRIMARY KEY,elo INTEGER,games INTEGER);
+     CREATE TABLE IF NOT EXISTS matches(player TEXT PRIMARY KEY,room TEXT);
+   `);
+    ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair("ping", "pong"),
+    );
+  }
+  private sockets() {
+    return this.ctx.getWebSockets().filter((ws) => ws.readyState === 1);
+  }
+  private read(key: string, closing?: Seat): Room | undefined {
+    const row = this.sql
+      .exec<{ data: string }>("SELECT data FROM rooms WHERE room=?", key)
+      .toArray()[0];
+    if (!row) return;
+    let r: Room;
+    try {
+      r = JSON.parse(row.data);
+      if (r.state.room !== key) return;
+      if (!this.checked.has(key)) {
+        const { game, moves, reason } = r.state;
+        const receipts = moves.length
+          ? this.sql
+              .exec<{ n: number }>(
+                `SELECT COUNT(DISTINCT json_extract(response,'$.rev')) AS n FROM decisions
+           WHERE room=? AND json_extract(response,'$.game')=?
+           AND json_extract(response,'$.rev') BETWEEN 1 AND ?`,
+                key,
+                game,
+                moves.length + Number(reason === "aborted"),
+              )
+              .one().n
+          : 0;
+        const restored = this.ctx
+          .getWebSockets()
+          .map(peer)
+          .filter((p) => p.room === key && p.seat)
+          .map((p) => p.seat!);
+        if (closing) restored.push(closing);
+        const recovery = recover(
+          r,
+          Date.now(),
+          this.engine,
+          restored,
+          receipts,
+        );
+        if (recovery === "invalid") return;
+        if (recovery === "interrupted") {
+          this.ctx.storage.transactionSync(() => this.save(r));
+          this.publish(r);
+        }
+        this.checked.add(key);
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError || error instanceof TypeError))
+        throw error;
+      // A broken record is unavailable until its scheduled cleanup. Never
+      // infer a winner from partial history or emit the stored credentials.
+      return;
+    }
+    if (!r.scoped) {
+      for (const role of ["creator", "guest", "invite"] as const)
+        if (r[role]) r[role] = scoped(r, role, r[role]);
+      r.scoped = true;
+    }
+    return r;
+  }
+  private save(r: Room) {
+    if (limitReached(r)) interrupt(r, Date.now());
+    this.sql.exec(
+      "INSERT OR REPLACE INTO rooms VALUES(?,?,?)",
+      r.state.room,
+      deadline(r),
+      JSON.stringify(r),
+    );
+    finish(this.sql, r);
+  }
+  private peers(room: string) {
+    return this.sockets().filter((ws) => peer(ws).room === room);
+  }
+  private publish(r: Room, targets = this.peers(r.state.room)) {
+    const s = r.state;
+    for (const ws of targets) {
+      send(ws, s);
+      if (s.phase === "live" && s.initialMs)
+        send(ws, {
+          v: 1,
+          type: "clock",
+          room: s.room,
+          game: s.game,
+          rev: s.rev,
+          leftMs: Math.max(0, s[active(s)] + r.since - Date.now()),
+        });
+    }
+  }
+  // Presence is independent of chess revisions, decisions and time controls.
+  private presence(r: Room, peers = this.peers(r.state.room)) {
+    const { room, game, phase, assignment } = r.state;
+    if (!assignment || (phase !== "waiting" && phase !== "live")) return;
+    for (const ws of peers) {
+      const p = peer(ws);
+      if (!p.presence || !p.seat) continue;
+      const opponent = other(p.seat);
+      const online = peers.some((w) => peer(w).seat === opponent);
+      send(ws, {
+        v: 1,
+        type: "presence",
+        room,
+        game,
+        status: online ? "online" : r.left === opponent ? "left" : "offline",
+      });
+    }
+  }
+  private schedule() {
+    let due =
+      this.sql
+        .exec<{ due: number }>("SELECT due FROM rooms ORDER BY due LIMIT 1")
+        .toArray()[0]?.due ?? Infinity;
+    for (const ws of this.sockets())
+      due = Math.min(due, peer(ws).until || Infinity);
+    if (Number.isFinite(due)) void this.ctx.storage.setAlarm(due);
+  }
+  async alarm() {
+    const now = Date.now();
+    for (const ws of this.sockets()) {
+      const p = peer(ws);
+      if (p.until && p.until <= now) ws.close(1008, "Session expired");
+    }
+    const due = this.sql
+      .exec<{ room: string }>(
+        "SELECT room FROM rooms WHERE due<=? ORDER BY due LIMIT 8",
+        now,
+      )
+      .toArray();
+    for (const row of due) {
+      const key = row.room;
+      const r = this.read(key);
+      if (r && deadline(r) > now) continue;
+      if (r && expire(r, now, this.engine)) {
+        this.ctx.storage.transactionSync(() => this.save(r));
+        this.publish(r);
+      } else {
+        this.checked.delete(key);
+        this.ctx.storage.transactionSync(() => {
+          this.sql.exec("DELETE FROM decisions WHERE room=?", key);
+          this.sql.exec("DELETE FROM matches WHERE room=?", key);
+          this.sql.exec("DELETE FROM rooms WHERE room=?", key);
+        });
+        for (const ws of this.peers(key)) ws.close(1000, "Room expired");
+      }
+    }
+    this.schedule();
+  }
+  async fetch(req: Request) {
+    if (this.ctx.getWebSockets().length >= 128)
+      return new Response(null, { status: 503 });
+    const [client, server] = Object.values(new WebSocketPair());
+    const presence =
+      req.headers.get("Sec-WebSocket-Protocol") === presenceProtocol;
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      until: Date.now() + 5000,
+      count: 0,
+      window: Date.now(),
+      web: req.headers.has("Origin"),
+      presence,
+    });
+    this.schedule();
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: {
+        "Sec-WebSocket-Protocol": presence ? presenceProtocol : "cines.v1",
+      },
+    });
+  }
+  private bind(ws: WebSocket, r: Room, seat: Seat, requestId: string) {
+    const p = peer(ws);
+    const { room } = r.state;
+    this.checked.add(room);
+    for (const old of this.peers(room))
+      if (old !== ws && peer(old).seat === seat) {
+        old.serializeAttachment({
+          ...peer(old),
+          room: undefined,
+          seat: undefined,
+        });
+        old.close(1008, "Seat resumed");
+      }
+    ws.serializeAttachment({ ...p, ticket: undefined, room, seat, until: 0 });
+    send(ws, { v: 1, type: "bound", room, seat, id: requestId });
+  }
+  private available() {
+    return (
+      this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM rooms").one().n <
+      256
+    );
+  }
+  private login(ws: WebSocket, c: Command, now: number) {
+    const create = c.type === "create";
+    if (create && !this.available()) return false;
+    const r = create ? lobby(c, now) : this.read(c.room);
+    if (!r || deadline(r) <= now) return false;
+    const s = r.state;
+    let seat: Seat;
+    if (create) {
+      seat = "creator";
+      r.invite = scoped(r, "invite", hash("seat", c.invite));
+    } else if (
+      c.type === "claim" &&
+      s.phase === "waiting" &&
+      !s.assignment &&
+      proves(scoped(r, "invite", hash("seat", c.invite)), r.invite)
+    ) {
+      seat = "guest";
+      s.assignment = id();
+      delete r.invite;
+    } else if (c.type === "resume") {
+      const current = hash("seat", c.secret);
+      if (proves(scoped(r, "creator", current), r.creator)) seat = "creator";
+      else if (proves(scoped(r, "guest", current), r.guest)) seat = "guest";
+      else return false;
+      s.ready = s.ready.filter((name) => name !== seat);
+      if (r.left === seat) delete r.left;
+    } else return false;
+    const key = hash("seat", c.nextSecret);
+    for (const role of ["creator", "guest", "invite"] as const)
+      if (proves(scoped(r, role, key), r[role])) return false;
+    r[seat] = scoped(r, seat, key);
+    r.attached = [...new Set([...(r.attached ?? []), seat])];
+    if (!create) s.serial++;
+    this.ctx.storage.transactionSync(() => this.save(r));
+    this.bind(ws, r, seat, c.id);
+    this.publish(r);
+    this.presence(r);
+    return true;
+  }
+  private match(ws: WebSocket, c: Command, now: number) {
+    if (!peer(ws).web || this.env.RANKED !== "on") return false;
+    const player = hash("player", c.secret);
+    if (c.type === "profile") {
+      send(ws, {
+        v: 1,
+        type: "profile",
+        id: c.id,
+        ...rating(this.sql, player),
+      });
+      ws.close(1000);
+      return true;
+    }
+    const tickets = this.sockets().filter(
+      (w) => peer(w).ticket && peer(w).until > now,
+    );
+    if (
+      !this.available() ||
+      tickets.some((w) => peer(w).ticket!.player === player) ||
+      this.sql
+        .exec("SELECT player FROM matches WHERE player=?", player)
+        .toArray().length
+    )
+      return false;
+    const key = hash("seat", c.nextSecret);
+    const first = tickets.sort(
+      (a, b) => peer(a).ticket!.at - peer(b).ticket!.at,
+    )[0];
+    if (!first) {
+      ws.serializeAttachment({
+        ...peer(ws),
+        until: now + 60000,
+        ticket: { player, key, id: c.id, at: now },
+      });
+      send(ws, { v: 1, type: "queued", id: c.id, ...rating(this.sql, player) });
+      return true;
+    }
+    const ticket = peer(first).ticket!;
+    if (key === ticket.key) return false;
+    const r = lobby(
+      {
+        white: parseInt(id(1), 16) % 2 ? "creator" : "guest",
+        initialMs: 300000,
+        incrementMs: 3000,
+      },
+      now,
+    );
+    r.state.assignment = id();
+    r.creator = scoped(r, "creator", ticket.key);
+    r.guest = scoped(r, "guest", key);
+    r.attached = ["creator", "guest"];
+    r.players = { creator: ticket.player, guest: player };
+    this.ctx.storage.transactionSync(() => {
+      for (const name of [ticket.player, player])
+        this.sql.exec("INSERT INTO matches VALUES(?,?)", name, r.state.room);
+      this.save(r);
+    });
+    this.bind(first, r, "creator", ticket.id);
+    this.bind(ws, r, "guest", c.id);
+    this.publish(r);
+    return true;
+  }
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    const p = peer(ws),
+      now = Date.now();
+    if (now - p.window >= 1000) {
+      p.count = 0;
+      p.window = now;
+    }
+    const c = typeof raw === "string" && command(raw);
+    if (
+      !c ||
+      ++p.count > 10 ||
+      p.ticket ||
+      (p.until && now >= p.until) ||
+      ws.readyState !== 1
+    ) {
+      ws.close(1008);
+      return;
+    }
+    ws.serializeAttachment(p);
+    if (!p.room || !p.seat) {
+      const ok =
+        c.type === "queue" || c.type === "profile"
+          ? this.match(ws, c, now)
+          : ["create", "claim", "resume"].includes(c.type) &&
+            this.login(ws, c, now);
+      if (!ok) {
+        error(ws, c.id);
+        ws.close(1008);
+      }
+      this.schedule();
+      return;
+    }
+    let r = p.room === c.room ? this.read(p.room) : undefined;
+    if (!r || c.game !== r.state.game) {
+      error(ws, c.id, "conflict");
+      return;
+    }
+    const result =
+      now < deadline(r) ? checkedMove(r, c, p.seat, this.engine) : undefined;
+    if (
+      r.state.initialMs &&
+      r.state.phase === "live" &&
+      (result !== undefined || c.type === "accept" || c.type === "resign")
+    ) {
+      // Worker time advances at I/O boundaries. Yield after replay and fence
+      // the seat and game again before the synchronous decision and write.
+      await scheduler.wait(1);
+      const current = peer(ws);
+      if (
+        ws.readyState !== 1 ||
+        current.room !== p.room ||
+        current.seat !== p.seat
+      )
+        return;
+      r = this.read(p.room);
+      if (!r || r.state.game !== c.game) {
+        error(ws, c.id, "conflict");
+        return;
+      }
+    }
+    const decision = Date.now();
+    if (decision < r.since && interrupt(r, decision)) {
+      this.ctx.storage.transactionSync(() => this.save(r));
+      this.publish(r);
+      this.schedule();
+      return;
+    }
+    if (decision >= deadline(r)) {
+      error(ws, c.id, "closed");
+      await this.alarm();
+      return;
+    }
+    if (c.type === "sync") {
+      this.publish(r, [ws]);
+      this.presence(r);
+      return;
+    }
+    const oldKey = c.game + p.seat + c.id;
+    const key = p.room + oldKey;
+    const prior = this.sql
+      .exec<{ request: string; response: string }>(
+        "SELECT request,response FROM decisions WHERE room=? AND decision IN (?,?)",
+        p.room,
+        key,
+        oldKey,
+      )
+      .toArray()[0];
+    const fingerprint = hash(
+      "request",
+      JSON.stringify(c, Object.keys(c).sort()),
+    );
+    if (prior) {
+      if (prior.request !== fingerprint) error(ws, c.id, "conflict");
+      else send(ws, JSON.parse(prior.response));
+      this.publish(r, [ws]);
+      return;
+    }
+    const before = r.state;
+    const both = this.peers(p.room).some(
+      (w) => peer(w).seat === other(p.seat!),
+    );
+    if (!apply(r, c, p.seat, decision, result, both)) {
+      const stale = c.base !== undefined && c.base !== before.rev;
+      error(
+        ws,
+        c.id,
+        stale ? "conflict" : before.phase === "final" ? "closed" : "illegal",
+      );
+      this.publish(r, [ws]);
+      return;
+    }
+    const receipt = {
+      v: 1,
+      type: "receipt",
+      id: c.id,
+      room: p.room,
+      game: c.game,
+      serial: r.state.serial,
+      rev: before.rev,
+    };
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        "INSERT INTO decisions VALUES(?,?,?,?)",
+        p.room,
+        key,
+        fingerprint,
+        JSON.stringify(receipt),
+      );
+      this.save(r);
+    });
+    send(ws, receipt);
+    this.publish(r);
+    this.schedule();
+  }
+  private detach(ws: WebSocket, code?: number) {
+    const p = peer(ws);
+    if (!p.room || !p.seat) return;
+    const remaining = this.peers(p.room).filter((w) => w !== ws);
+    // The old socket can finish closing after the seat was resumed.
+    if (remaining.some((w) => peer(w).seat === p.seat)) return;
+    const r = this.read(p.room, p.seat);
+    if (!r) return;
+    r.attached = r.attached?.filter((seat) => seat !== p.seat);
+    if (r.state.ready.includes(p.seat)) {
+      r.state.ready = [];
+      r.state.serial++;
+      this.save(r);
+      this.publish(r, remaining);
+    } else {
+      if (p.presence && code === leaveCode && r.state.phase === "live")
+        r.left = p.seat;
+      this.save(r);
+    }
+    this.presence(r, remaining);
+  }
+  async webSocketClose(ws: WebSocket, code: number) {
+    this.detach(ws, code);
+    if (ws.readyState === 2) ws.close(1000);
+  }
+  async webSocketError(ws: WebSocket) {
+    this.detach(ws);
+  }
+}

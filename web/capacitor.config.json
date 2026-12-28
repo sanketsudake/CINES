@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.sanketsudake.cines",
+  "appName": "CINES",
+  "webDir": "dist",
+  "server": {
+    "hostname": "cines.localhost",
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

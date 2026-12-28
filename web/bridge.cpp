@@ -102,6 +102,24 @@ EMSCRIPTEN_KEEPALIVE const char* computerMove(int level, unsigned seed)
         [] { return false; });
     return copy(choice.move.toUci());
 }
+// A separate browser worker owns this instance while it reviews the game.
+EMSCRIPTEN_KEEPALIVE const char* reviewPly(unsigned index)
+{
+    if (index >= game.history().size())
+        return "";
+    const auto& move = game.history()[index].move;
+    game.goToPly(index + 1);
+    const bool draw = game.outcome() == chess::Outcome::Draw;
+    game.goToPly(index);
+    const auto& before = game.position();
+    const auto choice
+        = chess::search::choose(before, 3, [](int) { return 0; }, [] { return false; }, move, draw);
+    const auto best = choice.loss == 0 ? move : choice.move;
+    const int score = choice.score - choice.loss;
+    return copy(best.toUci() + " " + chess::san::toSan(before, best) + " "
+        + std::to_string(before.sideToMove == chess::Color::White ? score : -score) + " "
+        + std::to_string(choice.loss));
+}
 EMSCRIPTEN_KEEPALIVE int check()
 {
     return chess::isInCheck(game.position());

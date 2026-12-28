@@ -14,6 +14,7 @@ import {
 } from "./dialog";
 import { timePicker, formatTime, LocalTimer, type Control } from "./clock";
 import { openings, puzzles } from "./practice";
+import { analyse } from "./analysis";
 import { historyDialog } from "./recent";
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
@@ -231,6 +232,22 @@ function studyTools() {
     "",
     group,
   );
+  if (game.moves.length) {
+    action(
+      "Analyse game",
+      () => analyse(new Rules(module), game, flipped),
+      "",
+      group,
+    );
+    const ply = reviewing ?? game.moves.length;
+    if (ply)
+      action(
+        "Review move",
+        () => analyse(new Rules(module), game, flipped, ply - 1),
+        "",
+        group,
+      );
+  }
   if (game.moves.length || game.study)
     action("Edit study", () => editor(switchGame, recordPgn(game, rules)));
 }

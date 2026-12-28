@@ -1023,3 +1023,25 @@ test("offline practice, progress and opening previews keep the game intact", asy
   await openRecent(page);
   await expect(page.locator(".recent button")).toHaveCount(2);
 });
+
+test("analysis compares a blunder and keeps the finished game intact", async ({
+  page,
+}, info) => {
+  await load(page);
+  for (const m of ["f2f3", "e7e5", "g2g4", "d8h4"]) await move(page, m);
+  await click(page, "More");
+  await click(page, "Study");
+  await click(page, "Analyse game");
+  await expect(page.getByLabel("Analysed moves").locator("option")).toHaveCount(
+    4,
+    { timeout: 10000 },
+  );
+  await click(page, "Next blunder");
+  await expect(page.locator("#options")).toContainText("Blunder");
+  await click(page, "Show best move");
+  await expect(page.locator("#options")).toContainText("Best move");
+  await page.screenshot({ path: info.outputPath("analysis.png") });
+  await click(page, "Close");
+  await expect(page.locator("#details")).toHaveText("Checkmate");
+  await expect(page.locator("#score")).toContainText("Qh4#");
+});

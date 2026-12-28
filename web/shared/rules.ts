@@ -22,6 +22,7 @@ interface Core {
   result(): number;
   check(): number;
   flagResult(): number;
+  reviewPly(index: number): number;
   exportGame(result: number): number;
 }
 
@@ -114,6 +115,24 @@ export class Rules {
       this.notation.push(this.read(this.core.lastSan()));
     }
     return true;
+  }
+  review(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.moves.length)
+      throw Error("Invalid review index");
+    const [best, san, score, loss] = this.read(
+      this.core.reviewPly(index),
+    ).split(" ");
+    this.reviewing = true;
+    return {
+      index,
+      best,
+      san,
+      score: Number(score),
+      loss: Number(loss),
+      fen: this.fen,
+      move: this.moves[index],
+      played: this.notation[index],
+    };
   }
   computerMove(level: number) {
     return this.read(

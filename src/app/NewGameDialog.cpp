@@ -15,6 +15,15 @@
 #include <array>
 
 namespace cines {
+MatchOptions computerDefaults()
+{
+    MatchOptions options;
+    options.computer = chess::Color::Black;
+    if (QSettings().value(QStringLiteral("engine/useStockfish"), true).toBool())
+        options.stockfish = Engine::preferredStockfish();
+    return options;
+}
+
 QString levelName(Level level)
 {
     switch (level) {
@@ -39,8 +48,9 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
     form->setVerticalSpacing(12);
     dialog.setMinimumWidth(380);
     auto* mode = new QComboBox;
-    mode->addItems({QObject::tr("Two players"), QObject::tr("Computer")});
-    mode->setCurrentIndex(current.computer ? 1 : 0);
+    mode->addItem(QObject::tr("Computer"), true);
+    mode->addItem(QObject::tr("Two players"), false);
+    mode->setCurrentIndex(mode->findData(current.computer.has_value()));
     form->addRow(QObject::tr("Opponent"), mode);
     auto* color = new PieceChoice(
         current.computer == chess::Color::White ? PieceChoice::Black : PieceChoice::White, true);
@@ -72,7 +82,6 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
     form->addRow(QObject::tr("Difficulty"), difficulty);
     auto* engine = new QComboBox;
     engine->addItem(QObject::tr("Built-in"));
-    const QString key = QStringLiteral("engine/stockfish");
     const QString path = Engine::preferredStockfish();
     if (!path.isEmpty()) {
         engine->addItem(QStringLiteral("Stockfish"), path);
@@ -94,11 +103,12 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
             engine->setCurrentIndex(1);
         }
     });
-    auto toggle = [=](int index) {
-        form->setRowVisible(color, index == 1);
-        form->setRowVisible(difficulty, index == 1);
-        form->setRowVisible(engine, index == 1);
-        form->setRowVisible(browse, index == 1);
+    auto toggle = [=] {
+        const bool solo = mode->currentData().toBool();
+        form->setRowVisible(color, solo);
+        form->setRowVisible(difficulty, solo);
+        form->setRowVisible(engine, solo);
+        form->setRowVisible(browse, solo);
         form->parentWidget()->adjustSize();
     };
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dialog, toggle);
@@ -147,7 +157,7 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     toggleCustom(clock->currentIndex());
-    toggle(mode->currentIndex());
+    toggle();
     if (dialog.exec() != QDialog::Accepted)
         return std::nullopt;
     MatchOptions options;
@@ -159,12 +169,10 @@ std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& cur
         options.seconds = 60 * minutes[preset];
         options.increment = increments[preset];
     }
-    if (mode->currentIndex() == 1) {
+    if (mode->currentData().toBool()) {
         options.computer = color->playAsWhite() ? chess::Color::Black : chess::Color::White;
         options.level = static_cast<Level>(strength->value());
         options.stockfish = engine->currentData().toString();
-        if (!options.stockfish.isEmpty())
-            QSettings().setValue(key, options.stockfish);
     }
     return options;
 }

@@ -1,3 +1,4 @@
+#include "BoardScene.hpp"
 #include "BoardView.hpp"
 #include "CapturedTray.hpp"
 #include "GameController.hpp"
@@ -16,6 +17,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QTableView>
 #include <QTest>
 #include <QTimer>
@@ -33,8 +35,19 @@ using chess::Square;
 
 TEST(PlayingControls, ComputerShortcutPresetsAnOfflineGame)
 {
+    QSettings().remove(QStringLiteral("engine/useStockfish"));
+    QSettings().setValue(QStringLiteral("view/flipped"), true);
     MainWindow window;
+    QSettings().remove(QStringLiteral("view/flipped"));
     window.show();
+    const auto* scene = window.findChild<BoardScene*>();
+    ASSERT_NE(scene, nullptr);
+    EXPECT_FALSE(scene->isFlipped());
+    const auto* controller = window.findChild<GameController*>();
+    ASSERT_NE(controller, nullptr);
+    EXPECT_EQ(controller->options().computer, Color::Black);
+    EXPECT_EQ(controller->options().level, Level::Casual);
+    EXPECT_EQ(controller->options().stockfish, Engine::preferredStockfish());
     auto* computer = window.findChild<QPushButton*>(QStringLiteral("playComputer"));
     ASSERT_NE(computer, nullptr);
     EXPECT_TRUE(computer->isVisible());
@@ -49,6 +62,39 @@ TEST(PlayingControls, ComputerShortcutPresetsAnOfflineGame)
     });
     computer->click();
     EXPECT_TRUE(opened);
+}
+
+TEST(PlayingControls, ExplicitBuiltInChoiceSurvivesNewGames)
+{
+    QSettings settings;
+    // Stand in for an installed engine. No move is made, so it never runs.
+    const auto local = QCoreApplication::applicationFilePath();
+    settings.setValue(QStringLiteral("engine/stockfish"), local);
+    settings.remove(QStringLiteral("engine/useStockfish"));
+    MainWindow window;
+    const auto* controller = window.findChild<GameController*>();
+    ASSERT_NE(controller, nullptr);
+    EXPECT_EQ(controller->options().stockfish, local);
+    auto* computer = window.findChild<QPushButton*>(QStringLiteral("playComputer"));
+    ASSERT_NE(computer, nullptr);
+    QTimer::singleShot(0, &window, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        for (auto* option : dialog->findChildren<QComboBox*>()) {
+            if (option->currentText() == QStringLiteral("Stockfish"))
+                option->setCurrentText(QStringLiteral("Built-in"));
+        }
+        dialog->accept();
+    });
+    computer->click();
+    EXPECT_EQ(controller->options().computer, Color::Black);
+    EXPECT_TRUE(controller->options().stockfish.isEmpty());
+    MainWindow next;
+    const auto* fresh = next.findChild<GameController*>();
+    settings.remove(QStringLiteral("engine/stockfish"));
+    settings.remove(QStringLiteral("engine/useStockfish"));
+    ASSERT_NE(fresh, nullptr);
+    EXPECT_TRUE(fresh->options().stockfish.isEmpty());
 }
 
 #ifdef CINES_MULTIPLAYER
@@ -101,6 +147,7 @@ TEST(PlayingControls, DecliningResignationOrADrawLeavesTheGameActive)
     MainWindow window;
     auto* controller = window.findChild<GameController*>();
     ASSERT_NE(controller, nullptr);
+    controller->newGame();
     for (const auto& id : {QStringLiteral("offerDraw"), QStringLiteral("resign")}) {
         auto* action = window.findChild<QAction*>(id);
         ASSERT_NE(action, nullptr);
@@ -125,6 +172,7 @@ TEST(PlayingControls, ArrowKeysResumeReplayAfterEscape)
     auto* controller = window.findChild<GameController*>();
     auto* board = window.findChild<BoardView*>();
     ASSERT_TRUE(controller && board);
+    controller->newGame();
     controller->selectSquare(Square::E2);
     ASSERT_TRUE(controller->moveTo(Square::E4));
     window.activateWindow();
@@ -167,6 +215,7 @@ TEST(SidePanel, FlippingSwapsTraysAndKeepsTheCurrentMove)
     ASSERT_NE(controller, nullptr);
     ASSERT_NE(moves, nullptr);
     ASSERT_EQ(trays.size(), 2);
+    controller->newGame();
     playAll(*controller, {"e4", "d5", "exd5"});
 
     // White has taken one pawn. Use that to identify the trays in either orientation.

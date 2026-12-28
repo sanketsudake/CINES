@@ -7,6 +7,7 @@
 class QWidget;
 namespace cines {
 
+MatchOptions computerDefaults();
 std::optional<MatchOptions> chooseMatch(QWidget* parent, const MatchOptions& current);
 QString levelName(Level level);
 

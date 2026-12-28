@@ -112,7 +112,7 @@ MainWindow::MainWindow(QWidget* parent)
         statusBar()->showMessage(tr("Stockfish unavailable. Using the built-in opponent."), 5000);
     });
     applyTheme();
-    onPositionChanged();
+    controller_->startMatch(computerDefaults());
 }
 
 QWidget* MainWindow::buildSidePanel()
@@ -319,17 +319,27 @@ void MainWindow::chooseNewGame()
     chooseGame(false);
 }
 
-void MainWindow::chooseGame(bool computer)
+void MainWindow::chooseGame(bool fromComputerShortcut)
 {
-    auto preset = controller_->options();
-    if (computer) {
-        preset.computer = chess::Color::Black;
-        preset.seconds = preset.increment = 0;
+    auto preset = computerDefaults();
+    const auto& current = controller_->options();
+    preset.level = current.level;
+    if (!fromComputerShortcut) {
+        if (current.computer)
+            preset.computer = current.computer;
+        preset.seconds = current.seconds;
+        preset.increment = current.increment;
     }
     const auto options = chooseMatch(this, preset);
     if (!options || !saveGame())
         return;
     if (options->computer) {
+        if (options->stockfish != preset.stockfish) {
+            QSettings settings;
+            settings.setValue(QStringLiteral("engine/useStockfish"), !options->stockfish.isEmpty());
+            if (!options->stockfish.isEmpty())
+                settings.setValue(QStringLiteral("engine/stockfish"), options->stockfish);
+        }
         flipAction_->setChecked(options->computer == chess::Color::White);
     }
     controller_->startMatch(*options);
@@ -533,8 +543,6 @@ void MainWindow::restoreSettings()
         break;
     }
 
-    scene_->setFlipped(settings.value(QStringLiteral("view/flipped"), false).toBool());
-
     // restoreGeometry reports whether the saved bytes were usable -- they may
     // have been written by another version, or name a screen that is no longer
     // attached. Falling back to a default size beats opening off-screen.
@@ -548,7 +556,6 @@ void MainWindow::saveSettings() const
 {
     QSettings settings;
     settings.setValue(QStringLiteral("view/theme"), static_cast<int>(themeChoice_));
-    settings.setValue(QStringLiteral("view/flipped"), scene_->isFlipped());
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
 }
 
@@ -612,8 +619,12 @@ void MainWindow::onGameOver(chess::Outcome outcome, chess::TerminalReason reason
     result.addButton(tr("Review game"), QMessageBox::RejectRole);
     result.exec();
     if (result.clickedButton() == rematch) {
-        if (saveGame())
-            controller_->startMatch(controller_->options());
+        if (saveGame()) {
+            auto next = controller_->options();
+            if (next.computer)
+                next.stockfish = computerDefaults().stockfish;
+            controller_->startMatch(next);
+        }
     } else if (result.clickedButton() == start) {
         chooseNewGame();
     }

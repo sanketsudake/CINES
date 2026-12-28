@@ -12,7 +12,8 @@ import {
   type State,
 } from "../shared/protocol";
 import type { Rules } from "../shared/rules";
-import { valid, type Intent } from "./validate";
+import { reply, valid, type Intent } from "./validate";
+import { formatTime } from "./clock";
 import { invitation, site } from "./invitations";
 
 const url = site.replace(/^http/, "ws") + "/cines/web/v1";
@@ -22,6 +23,9 @@ export class Session {
   room = "";
   private secret = "";
   private fallback = "";
+  private uncertain = false;
+  private syncId = "";
+  private recovering = false;
   private invite = "";
   private socket?: WebSocket;
   private timer = 0;
@@ -70,7 +74,7 @@ export class Session {
       : undefined;
   }
   get ready() {
-    return this.synced && !this.pending && !this.stopped;
+    return this.synced && !this.pending && !this.stopped && !this.recovering;
   }
   get canPlay() {
     return (
@@ -90,10 +94,7 @@ export class Session {
       s.phase === "live" && field === active(s)
         ? Math.max(0, this.left - (performance.now() - this.measured))
         : s[field];
-    const seconds = Math.ceil(ms / 1000);
-    return (
-      Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
-    );
+    return formatTime(ms);
   }
   private watchdog(ms = 10000) {
     clearTimeout(this.timer);
@@ -119,15 +120,16 @@ export class Session {
     this.update();
   }
   refresh() {
-    if (this.stopped) return;
+    if (this.stopped || this.syncId) return;
     if (
       this.socket?.readyState === WebSocket.OPEN &&
       this.synced &&
       this.state
     ) {
       const { room, game } = this.state;
+      this.syncId = id();
       this.socket.send(
-        JSON.stringify({ v: 1, type: "sync", room, game, id: id() }),
+        JSON.stringify({ v: 1, type: "sync", room, game, id: this.syncId }),
       );
       this.watchdog();
     }
@@ -156,9 +158,7 @@ export class Session {
     ws.onmessage = (e) => {
       if (this.socket !== ws) return;
       try {
-        if (typeof e.data !== "string" || e.data.length > 65536) throw Error();
-        const m = JSON.parse(e.data);
-        if (m.v !== 1) throw Error();
+        const m = reply(e.data);
         if (!bound) {
           if (m.id !== token) throw Error();
           if (m.type === "queued" && login.type === "queue") {
@@ -168,7 +168,7 @@ export class Session {
             return;
           }
           if (m.type === "error") {
-            if (this.fallback) {
+            if (this.fallback && m.code === "unavailable") {
               this.secret = this.fallback;
               this.fallback = "";
               ws.close();
@@ -194,11 +194,19 @@ export class Session {
           this.seat = m.seat;
           this.secret = proposed;
           this.fallback = "";
+          this.uncertain = false;
           bound = true;
           this.watchdog();
           return;
         }
         if (!this.seat) throw Error();
+        if (m.type === "error" && m.id === this.syncId) {
+          this.syncId = "";
+          // An expiry can race a foreground sync. Wait for the final state.
+          if (m.code === "closed" && this.state?.phase === "live") return;
+          if (m.code === "conflict") return;
+          throw Error();
+        }
         if (m.type === "error" && this.pending?.id === m.id) {
           if (this.pending?.type === "ready") this.approved = false;
           if (this.pending?.type === "rematch") this.voted = false;
@@ -210,6 +218,7 @@ export class Session {
         }
         if (m.room !== this.room) throw Error();
         const prev = this.state;
+        if (this.recovering && m.type !== "state") return;
         if (m.type === "presence") {
           if (
             !prev ||
@@ -226,8 +235,12 @@ export class Session {
         if (
           m.type === "receipt" &&
           m.id === this.pending?.id &&
-          m.game === prev?.game &&
-          count(m.serial)
+          prev &&
+          m.game === prev.game &&
+          count(m.serial) &&
+          m.serial > prev.serial &&
+          count(m.rev) &&
+          (m.rev === prev.rev || m.rev === prev.rev + 1)
         ) {
           this.ack = m.serial;
           return;
@@ -235,12 +248,18 @@ export class Session {
         if (
           m.type === "clock" &&
           prev &&
+          prev.phase === "live" &&
+          prev.initialMs &&
           m.game === prev.game &&
           prev.rev === m.rev &&
           count(m.leftMs, prev[active(prev)])
         ) {
-          this.left = m.leftMs;
-          this.measured = performance.now();
+          const now = performance.now();
+          this.left = Math.max(
+            0,
+            Math.min(m.leftMs, this.left - (now - this.measured)),
+          );
+          this.measured = now;
           return;
         }
         if (
@@ -256,11 +275,23 @@ export class Session {
           )
         )
           throw Error();
-        if (!this.synced || (this.ack && m.serial >= this.ack)) {
+        const duplicate =
+          this.synced &&
+          !this.recovering &&
+          !this.pending &&
+          prev?.serial === m.serial;
+        this.syncId = "";
+        if (
+          !this.synced ||
+          this.recovering ||
+          (this.ack && m.serial >= this.ack)
+        ) {
           this.pending = undefined;
           this.ack = 0;
         }
         if (!this.pending) clearTimeout(this.timer);
+        this.recovering = false;
+        if (duplicate) return;
         if (m.game !== prev?.game) {
           this.approved = this.voted = false;
           this.opponent = "online";
@@ -273,7 +304,6 @@ export class Session {
         )
           this.approved = false;
         if (
-          !this.synced ||
           prev?.game !== m.game ||
           prev?.rev !== m.rev ||
           prev?.phase !== m.phase
@@ -289,12 +319,22 @@ export class Session {
         this.update();
       } catch {
         this.engine.load(this.state?.moves ?? []);
+        if (bound && this.synced && this.state && !this.recovering) {
+          this.recovering = true;
+          this.message = "Checking game…";
+          this.syncId = "";
+          this.refresh();
+          this.update();
+          return;
+        }
         this.fail("Game verification failed. Play stopped.");
       }
     };
     ws.onclose = () => {
       if (this.socket !== ws || this.stopped) return;
       clearTimeout(this.timer);
+      this.syncId = "";
+      this.recovering = false;
       this.synced = false;
       if (!this.secret || ++this.attempt > 5) {
         this.fail(
@@ -305,6 +345,11 @@ export class Session {
         return;
       }
       if (!bound && sent) {
+        if (this.uncertain) {
+          this.fail("Could not confirm your seat. Start a new game.");
+          return;
+        }
+        this.uncertain = true;
         this.fallback = this.secret;
         this.secret = proposed;
       }
@@ -313,7 +358,7 @@ export class Session {
       this.update();
       this.timer = window.setTimeout(
         () => this.resume(),
-        Math.min(8000, 500 * 2 ** this.attempt),
+        Math.min(30000, (500 + Math.random() * 250) * 2 ** this.attempt),
       );
     };
   }
@@ -352,11 +397,16 @@ export function profile(
     const ws = new WebSocket(url, "cines.v1"),
       token = id();
     const timeout = setTimeout(() => ws.close(), 8000);
-    ws.onopen = () =>
+    ws.onopen = () => {
+      if (ws.url !== url || ws.protocol !== "cines.v1") {
+        ws.close();
+        return;
+      }
       ws.send(JSON.stringify({ type: "profile", v: 1, id: token, secret }));
+    };
     ws.onmessage = (e) => {
       try {
-        const m = JSON.parse(e.data);
+        const m = reply(e.data);
         if (
           m.type === "profile" &&
           m.id === token &&
@@ -364,6 +414,8 @@ export function profile(
           Number.isSafeInteger(m.elo)
         )
           resolve(m);
+      } catch {
+        reject(new Error("Profile unavailable"));
       } finally {
         ws.close();
       }

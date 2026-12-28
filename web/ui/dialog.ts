@@ -16,6 +16,7 @@ export const close = () => {
   sheet.close();
   options.replaceChildren();
   delete sheet.dataset.promotion;
+  delete sheet.dataset.decision;
 };
 export function dialog(title: string, text = "") {
   close();

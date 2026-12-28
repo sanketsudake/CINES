@@ -416,12 +416,15 @@ function computer(control?: Control) {
     "primary",
   );
 }
+const retention =
+  " The server sees your moves. Rooms expire within seven days and finished games after ten minutes. Cleanup can take longer.";
 function create() {
   dialog(
     "Invite a friend",
     "Create a private link on " +
       new URL(site).host +
-      ". Keep this window open. Your local game stays on this device.",
+      ". Keep this window open. Your local game stays on this device." +
+      retention,
   );
   const side = chooseSide(options, "White");
   const control = select("Time per player", [
@@ -489,7 +492,8 @@ function openInvitation(card: ReturnType<typeof takeInvitation>) {
       "Chess invitation",
       "Join a private game on " +
         new URL(site).host +
-        ". You both choose Ready before play starts. Your local game stays on this device.",
+        ". You both choose Ready before play starts. Your local game stays on this device." +
+        retention,
     );
     action("Join game", () => start((s) => s.join(card)), "primary").focus();
     action("Decline", close);
@@ -500,7 +504,7 @@ function join(
     new URL(site).host +
     ".",
 ) {
-  dialog("Join a friend", message);
+  dialog("Join a friend", message + retention);
   const t = input("Paste link or invitation code");
   t.maxLength = 8192;
   action(
@@ -676,6 +680,10 @@ function render() {
   const rev = (s?.game ?? "local") + "-" + moves.length;
   const promotion = sheet.dataset.promotion;
   if (promotion && (promotion !== rev || (net && !net.canPlay))) close();
+  if (net && (!net.canPlay || current !== rev)) {
+    offer = false;
+    if (sheet.dataset.decision) close();
+  }
   if (s && current.split("-")[0] !== s.game) flipped = s.white !== net?.seat;
   if (s && current !== rev && moves.length) feedback();
   current = rev;
@@ -719,7 +727,7 @@ function render() {
         if (!s.assignment) {
           title = "Waiting for a friend";
           details =
-            "Send a private link. It works once and expires in 10 minutes.";
+            "Send a private link. It works once and expires in 10 minutes. Messages, clipboard history and browser sync can keep copies.";
           if (canShare)
             control("Share link", () => void sendLink(true), "primary");
           control(
@@ -763,13 +771,15 @@ function render() {
           if (offer) details = "Your next move will offer a draw.";
           control(
             "Resign",
-            () =>
+            () => {
               confirmAction(
                 "Resign game?",
                 "Your opponent will win.",
                 "Resign",
                 () => net.submit("resign"),
-              ),
+              );
+              sheet.dataset.decision = rev;
+            },
             "danger",
           );
         }
@@ -945,7 +955,13 @@ function render() {
       el.classList.add("absent");
     }
   }
-  marks.update(!net && !timed(), flipped, game.key + "-" + ply);
+  const roomMarks = !!net?.ready && s?.phase === "live";
+  button("mark").hidden = !roomMarks;
+  marks.update(
+    roomMarks || (!net && !timed()),
+    flipped,
+    net ? rev : game.key + "-" + ply,
+  );
   board.update(
     rules,
     flipped,
@@ -1028,6 +1044,7 @@ async function main() {
   button("online").onclick = () => (session ? leavePrompt() : join());
   button("more").onclick = tools;
   button("study").onclick = studyTools;
+  button("mark").onclick = () => marks.begin();
   button("new").onclick = () => {
     const replacing = !game.opponent && game.moves.length > 0;
     dialog(

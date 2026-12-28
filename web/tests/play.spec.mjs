@@ -342,6 +342,105 @@ async function privateGame(browser, { timed = false, phone = false } = {}) {
   return { a, b };
 }
 
+test("a delayed clock or a sync at flag fall cannot undo a verified game", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // Control the arrival order without opening a room on the network.
+    window.WebSocket = class {
+      static OPEN = 1;
+      readyState = 1;
+      constructor(url, protocol) {
+        this.protocol = protocol;
+        this.url = url;
+        window.seat = this;
+        this.sent = [];
+        setTimeout(() => this.onopen());
+      }
+      send(value) {
+        this.sent.push(JSON.parse(value));
+      }
+      close() {
+        this.readyState = 3;
+      }
+      emit(type, fields) {
+        this.onmessage({ data: JSON.stringify({ v: 1, type, ...fields }) });
+      }
+    };
+  });
+  await load(page);
+  await click(page, "Invite a friend");
+  await click(page, "Create room");
+  await page.waitForFunction(() => window.seat?.sent.length);
+  await page.evaluate(() => {
+    const ws = window.seat;
+    const room = "c".repeat(32),
+      game = "b".repeat(32);
+    ws.emit("bound", { id: ws.sent[0].id, room, seat: "creator" });
+    ws.state = {
+      room,
+      game,
+      serial: 2,
+      phase: "waiting",
+      parent: "",
+      assignment: "a".repeat(32),
+      white: "creator",
+      initialMs: 60000,
+      incrementMs: 0,
+      whiteMs: 60000,
+      blackMs: 60000,
+      moves: [],
+      rev: 0,
+      offers: [],
+      ready: [],
+      votes: [],
+      result: "*",
+      reason: "none",
+    };
+    ws.emit("state", ws.state);
+  });
+  await click(page, "Ready");
+  await page.evaluate(() => {
+    const ws = window.seat;
+    const { room, game } = ws.state;
+    ws.emit("receipt", {
+      room,
+      game,
+      id: ws.sent.at(-1).id,
+      serial: 3,
+      rev: 0,
+    });
+    Object.assign(ws.state, { serial: 4, phase: "live" });
+    ws.emit("state", ws.state);
+    for (const leftMs of [55000, 60000])
+      ws.emit("clock", { room, game, rev: 0, leftMs });
+  });
+  await expect(page.locator("#bottom time")).toHaveText(/0:5[45]/);
+  await page.evaluate(() => {
+    const ws = window.seat;
+    ws.emit("state", { ...ws.state, serial: 5, moves: ["e2e4"], rev: 1 });
+  });
+  await expect(page.locator("#status")).toHaveText("Checking game…");
+  expect(await page.evaluate(() => window.seat.sent.at(-1).type)).toBe("sync");
+  await page.evaluate(() => {
+    const ws = window.seat;
+    ws.emit("state", ws.state);
+    document.dispatchEvent(new Event("visibilitychange"));
+    ws.emit("error", { code: "closed", id: ws.sent.at(-1).id });
+    ws.emit("state", {
+      ...ws.state,
+      serial: 5,
+      phase: "final",
+      rev: 1,
+      whiteMs: 0,
+      reason: "flag",
+      result: "0-1",
+    });
+  });
+  await expect(page.locator("#status")).toHaveText("Black wins");
+  await expect(page.locator("#details")).toHaveText("Time expired");
+});
+
 test("White sees a notice when Black closes the private window", async ({
   browser,
 }) => {
@@ -419,12 +518,38 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
   await move(b, "d8d5");
   await expect(a.locator(".captures img")).toHaveCount(2);
   await expect(b.locator(".captures b")).toHaveCount(0);
+  await click(a, "Offer draw");
   await click(a, "Accept draw");
   await expect(b.locator("#status")).toHaveText("Draw");
   await click(a, "Rematch");
   await click(b, "Rematch");
   await expect(b.locator("#status")).toHaveText("Play as White");
   await expect(b.locator(".captures img")).toHaveCount(0);
+  await click(a, "Ready");
+  await click(b, "Ready");
+  await expect(b.locator("#status")).toHaveText("Your turn");
+  await click(b, "Mark board");
+  await move(b, "d2d4");
+  await expect(b.locator("#marks path")).toHaveCount(1);
+  await expect(a.locator("#marks path")).toHaveCount(0);
+  await click(b, "Done");
+  await move(b, "e2e4");
+  await expect(a.locator("#status")).toHaveText("Your turn");
+  await expect(a.getByRole("button", { name: "Offer draw" })).toBeVisible();
+  await move(a, "e7e5");
+  await expect(b.locator("#status")).toHaveText("Your turn");
+  await expect(b.getByRole("button", { name: "Accept draw" })).toHaveCount(0);
+  await click(b, "Resign");
+  await b.evaluate(() => window.disconnectSeat());
+  await expect(b.locator("#sheet")).not.toBeVisible();
+  await expect(b.locator("#status")).toHaveText("Your turn", {
+    timeout: 10000,
+  });
+  await click(b, "Resign");
+  await press(b.getByRole("dialog").getByRole("button", { name: "Resign" }));
+  await click(b, "Rematch");
+  await click(a, "Rematch");
+  await expect(a.locator("#status")).toHaveText("Play as White");
   await click(a, "Leave room");
   await expect(b.locator("#status")).toHaveText("Room closed");
   await click(a, "Local board");

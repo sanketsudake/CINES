@@ -43,6 +43,13 @@ test("a fresh board replaces the old offline cache without reloading another tab
       return res.end(
         '<script>navigator.serviceWorker.register("/sw.js")</script>',
       );
+    if (phase === "interrupted") {
+      if (path === "/")
+        return res.end(
+          readFileSync(file, "utf8").replaceAll(/\?v=[0-9a-f]{16}/g, "?v=aaaaaaaaaaaaaaaa"),
+        );
+      if (req.url.includes("aaaaaaaaaaaaaaaa")) return res.writeHead(503).end();
+    }
     if (path === "/" && phase === "next")
       return res.end(
         readFileSync(file, "utf8").replace("<title>", "<title>Updated "),
@@ -81,6 +88,9 @@ test("a fresh board replaces the old offline cache without reloading another tab
     phase = "next";
     await fresh.reload();
     await expect(fresh).toHaveTitle(/^Updated /);
+    phase = "interrupted";
+    await fresh.reload();
+    await expect(fresh.getByText("Play computer")).toBeVisible();
     await context.setOffline(true);
     await fresh.reload();
     await expect(fresh.getByText("Play computer")).toBeVisible();

@@ -32,7 +32,19 @@ async function board(request) {
       cache: "no-cache",
       signal: AbortSignal.timeout(2500),
     });
-    if (response.ok) return response;
+    if (response.ok) {
+      const html = await response.clone().text();
+      const script = html.match(/src="(\/play\.js\?v=([0-9a-f]{16}))"/);
+      if (script && files.includes(script[1])) return response;
+      if (script) {
+        // Installation uses one atomic addAll. A newer index alone cannot
+        // prove that its code and rules are available after a dropped link.
+        const installed = await caches.match("/", {
+          cacheName: "cines-" + script[2],
+        });
+        if (installed) return installed;
+      }
+    }
   } catch {
     // Offline or slow connection. Use the last complete installation.
   }

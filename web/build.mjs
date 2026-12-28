@@ -44,7 +44,7 @@ appendFileSync(
   "dist/NOTICE.txt",
   [
     "",
-    "Optional Stockfish.js 19 Lite single-thread engine (npm stockfish 19.0.2)",
+    "Stockfish.js 19 Lite single-thread engine (npm stockfish 19.0.2)",
     "Copyright 2026 Chess.com, LLC and the Stockfish contributors. GNU GPL v3.",
     "Unmodified engine and WebAssembly worker. Corresponding source and build instructions",
     "https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843",

@@ -93,7 +93,7 @@ test("a fresh board replaces the old offline cache without reloading another tab
     await expect(fresh).toHaveTitle(/^Updated /);
     phase = "interrupted";
     await fresh.reload();
-    await expect(fresh.getByText("Play computer")).toBeVisible();
+    await expect(fresh.locator("#mode")).toHaveText("Stockfish 19 · Casual");
     await expect(fresh).not.toHaveTitle(/^Complete /);
     phase = "complete";
     await fresh.evaluate(async () => {
@@ -110,7 +110,7 @@ test("a fresh board replaces the old offline cache without reloading another tab
     await context.setOffline(true);
     await fresh.reload();
     await expect(fresh).toHaveTitle(/^Complete /);
-    await expect(fresh.getByText("Play computer")).toBeVisible();
+    await expect(fresh.locator("#mode")).toHaveText("Stockfish 19 · Casual");
   } finally {
     server.close();
     server.closeAllConnections();

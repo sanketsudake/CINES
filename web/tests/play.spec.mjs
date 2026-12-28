@@ -9,10 +9,20 @@ async function move(page, uci) {
   await press(square(page, uci.slice(0, 2)));
   await press(square(page, uci.slice(2, 4)));
 }
-async function load(page, w = 390, h = 844) {
+async function loadPassAndPlay(page, w, h) {
+  await loadComputer(page, w, h);
+  await click(page, "Pass and play");
+  await expect(page.locator("#status")).toHaveText("White to move");
+}
+async function startBuiltIn(page) {
+  await click(page, "Change settings");
+  await click(page, "Built-in");
+  await click(page, "Start game");
+}
+async function loadComputer(page, w = 390, h = 844) {
   await page.setViewportSize({ width: w, height: h });
   await page.goto("/");
-  await expect(page.locator("#status")).toHaveText("White to move");
+  await expect(page.locator("#status")).toHaveText("Your turn");
   await expect(page.locator("#board img")).toHaveCount(32);
   await page
     .locator("#board img")
@@ -27,7 +37,7 @@ test("phone and desktop layout, keyboard, flip, undo, local archive and offline"
 }, info) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await load(page);
+  await loadPassAndPlay(page);
   await page.screenshot({ path: info.outputPath("phone.png"), fullPage: true });
   await square(page, "e2").focus();
   for (const key of ["Enter", "ArrowUp", "ArrowUp", "Enter"])
@@ -67,7 +77,7 @@ test("phone and desktop layout, keyboard, flip, undo, local archive and offline"
 test("captured pieces and material follow flip, undo, saved games and recapture", async ({
   page,
 }, info) => {
-  await load(page);
+  await loadPassAndPlay(page);
   const top = page.locator("#top .captures");
   const bottom = page.locator("#bottom .captures");
   await expect(bottom).toBeHidden();
@@ -110,7 +120,7 @@ test("captured pieces and material follow flip, undo, saved games and recapture"
 test("an existing computer game restores captures for the correct side", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await page.evaluate(() =>
     localStorage.setItem(
       "cines.game.v1",
@@ -134,7 +144,7 @@ test("an existing computer game restores captures for the correct side", async (
 });
 
 test("promotion, underpromotion and game over", async ({ page }) => {
-  await load(page, 360, 740);
+  await loadPassAndPlay(page, 360, 740);
   for (const m of [
     "a2a4",
     "h7h5",
@@ -156,7 +166,9 @@ test("promotion, underpromotion and game over", async ({ page }) => {
     "Black captured 1 white pawn.",
   );
   await press(page.locator("#new"));
-  await press(page.locator("dialog").getByRole("button", { name: "New game" }));
+  await press(
+    page.locator("dialog").getByRole("button", { name: "Pass and play" }),
+  );
   await expect(page.locator(".captures img")).toHaveCount(0);
   for (const m of ["f2f3", "e7e5", "g2g4", "d8h4"]) await move(page, m);
   await expect(page.locator("#status")).toHaveText("Black wins");
@@ -197,7 +209,7 @@ async function checkSquares(page) {
 test("ranks stay equal when two squares have intrinsic content", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await page.locator("#board").evaluate((board) => {
     // Simulate a square of in-flow content in ranks 5 and 1 on a 390px phone.
     for (const index of [24, 56]) {
@@ -240,8 +252,8 @@ async function privateGame(browser, { timed = false, phone = false } = {}) {
       },
     });
   });
-  if (phone) await load(a);
-  else await load(a, 1280, 800);
+  if (phone) await loadPassAndPlay(a);
+  else await loadPassAndPlay(a, 1280, 800);
   await checkSquares(a);
   await b.setViewportSize({ width: 390, height: 844 });
   await move(a, "d2d4");
@@ -285,7 +297,7 @@ async function privateGame(browser, { timed = false, phone = false } = {}) {
       await a.locator("textarea").evaluate((t) => t.value === window.copied),
     ).toBe(true);
     await click(a, "Done");
-    await load(b);
+    await loadPassAndPlay(b);
     await click(a, "Show code");
     const code = await a.locator("textarea").inputValue();
     await click(a, "Done");
@@ -368,7 +380,7 @@ test("a delayed clock or a sync at flag fall cannot undo a verified game", async
       }
     };
   });
-  await load(page);
+  await loadPassAndPlay(page);
   await click(page, "Invite a friend");
   await click(page, "Create room");
   await page.waitForFunction(() => window.seat?.sent.length);
@@ -466,7 +478,7 @@ test("White sees when Black confirms Leave room", async ({ browser }) => {
       .getByRole("button", { name: "Leave room", exact: true }),
   );
   await expect(a.locator("#presence")).toContainText("Opponent left the room");
-  await expect(b.locator("#mode")).toHaveText("Pass and play");
+  await expect(b.locator("#mode")).toHaveText("Stockfish 19 · Casual");
   await expect(a.locator("#status")).toHaveText("Your turn");
   await a.close();
   await b.close();
@@ -561,7 +573,7 @@ test("two screens pair, reconnect, agree a draw and swap colours", async ({
 test("piece toggle and four-step slider work by touch and keyboard", async ({
   page,
 }, info) => {
-  await load(page, 390, 844);
+  await loadPassAndPlay(page, 390, 844);
   await click(page, "Play computer");
   const sides = page.getByRole("group", { name: "Your pieces" });
   const white = sides.getByRole("radio", { name: "White" });
@@ -616,15 +628,14 @@ test("computer plays offline, restores both colours and undoes a turn", async ({
   page,
   context,
 }) => {
-  await load(page, 375, 740);
+  await loadComputer(page, 375, 740);
   await expect
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {
       timeout: 7000,
     })
     .toBe(true);
   await context.setOffline(true);
-  await click(page, "Play computer");
-  await click(page, "Start game");
+  await startBuiltIn(page);
   await expect(page.locator("#bottom")).toContainText("White · You");
   await move(page, "e2e4");
   await expect(page.locator("#score span")).toHaveCount(3);
@@ -662,7 +673,7 @@ test("malformed and foreign invitations keep the board and never connect", async
     opened = true;
   });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await load(page, 375, 667);
+  await loadPassAndPlay(page, 375, 667);
   await page.screenshot({ path: info.outputPath("night.png"), fullPage: true });
   await move(page, "d2d4");
   await page.evaluate(() => {
@@ -698,9 +709,8 @@ test("an old computer reply cannot play after undo", async ({ page }) => {
       }
     };
   });
-  await load(page);
-  await click(page, "Play computer");
-  await click(page, "Start game");
+  await loadComputer(page);
+  await startBuiltIn(page);
   await move(page, "e2e4");
   await expect(page.locator("#status")).toHaveText("Computer is thinking…");
   await click(page, "Undo");
@@ -743,7 +753,7 @@ test("board controls wait for the chess rules before accepting input", async ({
 test("local results, rematch and earlier games survive a reload", async ({
   page,
 }, info) => {
-  await load(page, 360, 740);
+  await loadPassAndPlay(page, 360, 740);
   await move(page, "e2e4");
   await click(page, "More");
   await click(page, "Offer draw");
@@ -797,7 +807,7 @@ test("different continuations in two tabs remain available", async ({
   page,
   context,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await move(page, "e2e4");
   const other = await context.newPage();
   await other.goto("/");
@@ -818,7 +828,7 @@ test("different continuations in two tabs remain available", async ({
 test("a full local store warns before discarding an unsaved game", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new Error("Storage full");
@@ -827,7 +837,9 @@ test("a full local store warns before discarding an unsaved game", async ({
   await move(page, "d2d4");
   await expect(page.locator("#notice")).toContainText("Storage unavailable");
   await click(page, "New game");
-  await press(page.locator("dialog").getByRole("button", { name: "New game" }));
+  await press(
+    page.locator("dialog").getByRole("button", { name: "Pass and play" }),
+  );
   await expect(page.locator("#title")).toHaveText("Replace unsaved game?");
   await click(page, "Keep playing");
   await expect(page.locator("#score")).toContainText("d4");
@@ -846,7 +858,7 @@ test("review shows the right position and keeps the full PGN and original line",
       },
     });
   });
-  await load(page, 390, 844);
+  await loadPassAndPlay(page, 390, 844);
   for (const uci of ["e2e4", "d7d5", "e4d5", "d8d5"]) await move(page, uci);
   const snapshot = () =>
     page.evaluate(() => localStorage.getItem("cines.game.v1"));
@@ -906,9 +918,8 @@ test("a local hint works offline without playing a move or changing the save", a
   page,
   context,
 }, info) => {
-  await load(page, 320, 640);
-  await click(page, "Play computer");
-  await click(page, "Start game");
+  await loadComputer(page, 320, 640);
+  await startBuiltIn(page);
   await expect
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
     .toBe(true);
@@ -956,7 +967,7 @@ test("a late hint cannot change a new position and clipboard fallback selects th
       value: undefined,
     });
   });
-  await load(page);
+  await loadPassAndPlay(page);
   await click(page, "More");
   await click(page, "Hint");
   await move(page, "c2c4");
@@ -977,7 +988,7 @@ test("a late hint cannot change a new position and clipboard fallback selects th
 test("recent games keep the latest 50 entries and reject illegal saved moves", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await move(page, "d2d4");
   await page.evaluate(() => {
     const game = JSON.parse(localStorage.getItem("cines.game.v1"));
@@ -1003,7 +1014,9 @@ test("recent games keep the latest 50 entries and reject illegal saved moves", a
   await move(page, "d7d5");
   await expect(page.locator("#score")).toContainText("d5");
   await click(page, "New game");
-  await press(page.locator("dialog").getByRole("button", { name: "New game" }));
+  await press(
+    page.locator("dialog").getByRole("button", { name: "Pass and play" }),
+  );
   await move(page, "g1f3");
   await openRecent(page);
   await expect(rows).toHaveCount(50);
@@ -1018,7 +1031,7 @@ test("recent games keep the latest 50 entries and reject illegal saved moves", a
 test("local clocks add the increment, survive reload and stop on timeout", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await click(page, "New game");
   await click(page, "3 + 2");
   await click(page, "Pass and play");
@@ -1053,7 +1066,7 @@ test("local clocks add the increment, survive reload and stop on timeout", async
   await press(
     page
       .locator("dialog")
-      .getByRole("button", { name: "New game", exact: true }),
+      .getByRole("button", { name: "Pass and play", exact: true }),
   );
   await expect(page.locator("#details")).toHaveText("Time expired");
   await expect(page.locator("#status")).toHaveText("Black wins");
@@ -1069,7 +1082,7 @@ test("local clocks add the increment, survive reload and stop on timeout", async
 test("FEN editor starts a black move, restores numbering and protects against bad positions", async ({
   page,
 }, info) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await click(page, "Study");
   await click(page, "Set up position");
   const input = page.getByLabel("Position (FEN)");
@@ -1098,7 +1111,7 @@ test("FEN editor starts a black move, restores numbering and protects against ba
 test("a draw with check is not mate and a terminal PGN variation is a study", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await click(page, "Study");
   await click(page, "Set up position");
   await page
@@ -1124,7 +1137,7 @@ test("a draw with check is not mate and a terminal PGN variation is a study", as
 test("PGN file and pasted studies keep variations and reject illegal lines", async ({
   page,
 }) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await move(page, "d2d4");
   await click(page, "More");
   await click(page, "Study");
@@ -1174,7 +1187,7 @@ test("offline practice, progress and opening previews keep the game intact", asy
   page,
   context,
 }, info) => {
-  await load(page);
+  await loadPassAndPlay(page);
   await move(page, "d2d4");
   await expect
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
@@ -1227,7 +1240,7 @@ test("offline practice, progress and opening previews keep the game intact", asy
 test("analysis compares a blunder and keeps the finished game intact", async ({
   page,
 }, info) => {
-  await load(page);
+  await loadPassAndPlay(page);
   for (const m of ["f2f3", "e7e5", "g2g4", "d8h4"]) await move(page, m);
   await click(page, "More");
   await click(page, "Study");
@@ -1249,7 +1262,7 @@ test("analysis compares a blunder and keeps the finished game intact", async ({
 test("board marks follow flips and clear on moves, settings survive reload", async ({
   page,
 }, info) => {
-  await load(page, 360, 800);
+  await loadPassAndPlay(page, 360, 800);
   await click(page, "More");
   await click(page, "Board settings");
   await click(page, "Dark");
@@ -1292,17 +1305,15 @@ test("Stockfish Lite loads on demand and plays from the cached worker offline", 
   context.on("request", (r) => {
     if (r.url().includes("/engines/")) resources.push(r.url());
   });
-  await load(page);
+  await loadComputer(page);
   await expect
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
     .toBe(true);
-  await click(page, "Play computer");
-  await expect(page.getByRole("button", { name: "Built-in" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await click(page, "Change settings");
+  await expect(
+    page.getByRole("button", { name: "Stockfish 19" }),
+  ).toHaveAttribute("aria-pressed", "true");
   expect(resources).toEqual([]);
-  await click(page, "Stockfish 19");
   await press(page.getByRole("radio", { name: "Black" }));
   await page.screenshot({ path: info.outputPath("stockfish.png") });
   await click(page, "Start game");
@@ -1334,23 +1345,32 @@ test("an unavailable Stockfish engine falls back to the built-in worker", async 
 }) => {
   await page.addInitScript(() => {
     const WorkerImpl = window.Worker;
+    let unavailable = true;
     window.Worker = class extends WorkerImpl {
       constructor(url, options) {
-        if (String(url).includes("/engines/"))
+        if (unavailable && String(url).includes("/engines/")) {
+          unavailable = false;
           throw Error("Simulated load failure");
+        }
         super(url, options);
       }
     };
   });
-  await load(page);
-  await click(page, "Play computer");
-  await click(page, "Stockfish 19");
-  await click(page, "Start game");
+  await loadComputer(page);
   await move(page, "d2d4");
   await expect(page.locator("#score button")).toHaveCount(2);
   await expect(page.locator("#details")).toContainText(
     "Using the built-in engine",
   );
+  await click(page, "More");
+  await click(page, "Resign");
+  await press(
+    page.locator("dialog").getByRole("button", { name: "Resign", exact: true }),
+  );
+  await click(page, "Rematch");
+  await move(page, "e2e4");
+  await expect(page.locator("#score button")).toHaveCount(2);
+  await expect(page.locator("#mode")).toHaveText("Stockfish 19 · Casual");
 });
 
 test("verification loads only on a creation challenge and leaves local play available", async ({
@@ -1399,7 +1419,7 @@ test("verification loads only on a creation challenge and leaves local play avai
       remove() {},
     };
   });
-  await load(page, 320, 640);
+  await loadPassAndPlay(page, 320, 640);
   await move(page, "e2e4");
   await click(page, "Invite a friend");
   expect(await page.evaluate(() => window.rendered)).toBe(0);
@@ -1432,4 +1452,89 @@ test("verification loads only on a creation challenge and leaves local play avai
   await press(modal.getByRole("button", { name: "Cancel" }));
   await expect(page.locator("#status")).toHaveText("Room creation cancelled.");
   expect(await page.evaluate(() => window.requests.length)).toBe(3);
+});
+
+test("a fresh board plays Stockfish on the first move and respects an explicit engine choice", async ({
+  page,
+}, info) => {
+  await loadComputer(page, 390, 844);
+  await expect(page.locator("#mode")).toHaveText("Stockfish 19 · Casual");
+  await expect(page.locator("#bottom")).toContainText("White · You");
+  await page.screenshot({
+    path: info.outputPath("solo-start.png"),
+    fullPage: true,
+  });
+  await move(page, "e2e4");
+  await expect(page.locator("#score button")).toHaveCount(2, {
+    timeout: 15000,
+  });
+  await expect(page.locator("#mode")).toHaveText("Stockfish 19 · Casual");
+  await click(page, "New game");
+  const primary = page.locator("#options > button.primary");
+  await expect(primary).toHaveText("Play computer");
+  await press(primary);
+  await expect(
+    page.getByRole("button", { name: "Stockfish 19" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await click(page, "Built-in");
+  await click(page, "Start game");
+  await page.reload();
+  await expect(page.locator("#mode")).toHaveText("Computer · Casual");
+  await click(page, "Pass and play");
+  await page.reload();
+  await expect(page.locator("#mode")).toHaveText("Pass and play");
+  await click(page, "Play computer");
+  await expect(page.getByRole("button", { name: "Built-in" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("a fresh offline board can play before Stockfish is cached", async ({
+  page,
+  context,
+}) => {
+  await loadComputer(page);
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await context.setOffline(true);
+  await move(page, "e2e4");
+  await expect(page.locator("#score button")).toHaveCount(2);
+  await expect(page.locator("#mode")).toHaveText("Computer · Casual");
+  await expect(page.locator("#details")).toContainText("Stockfish unavailable");
+  await click(page, "New game");
+  await click(page, "Play computer");
+  await expect(
+    page.getByRole("button", { name: "Stockfish 19" }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("an immediate first move caches Stockfish after a late offline install", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker;
+    const register = sw.register.bind(sw);
+    sw.register = (...args) =>
+      new Promise((resolve) => {
+        window.installOffline = () => resolve(register(...args));
+      });
+  });
+  await loadComputer(page);
+  await move(page, "e2e4");
+  await expect(page.locator("#score button")).toHaveCount(2);
+  await expect(page.locator("#mode")).toHaveText("Stockfish 19 · Casual");
+  await page.evaluate(() => window.installOffline());
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const key = "/engines/19.0.2/stockfish-19-lite-single";
+        return (
+          !!(await caches.match(key + ".js")) &&
+          !!(await caches.match(key + ".wasm"))
+        );
+      }),
+    )
+    .toBe(true);
 });

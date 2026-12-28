@@ -27,7 +27,13 @@ import { Rules } from "../shared/rules";
 import { hex, id, maxMoves, type Seat } from "../shared/protocol";
 import { Session, profile } from "./session";
 import { parseInvite, takeInvitation, site } from "./invitations";
-import { Search, levels } from "./opponent";
+import {
+  Search,
+  levels,
+  defaultOpponent,
+  preferStockfish,
+  rememberEngine,
+} from "./opponent";
 import { editor, grid, positionEditor } from "./study";
 import {
   newGame,
@@ -47,7 +53,7 @@ import {
 } from "./platform";
 declare const RANKED: boolean;
 const status = element("status");
-let game = newGame();
+let game = newGame(defaultOpponent());
 let marks: Marks;
 let module: WebAssembly.Module;
 let rules: Rules, board: Board;
@@ -167,7 +173,7 @@ function suggest() {
       render();
     },
     game.fen,
-    game.opponent?.stockfish,
+    game.opponent ? game.opponent.stockfish : preferStockfish(),
     fallback,
   );
 }
@@ -183,7 +189,7 @@ function store() {
   }
 }
 
-function switchGame(next: LocalGame, discard = false) {
+function switchGame(next: LocalGame, onStart?: () => void, discard = false) {
   if (session) return;
   if (
     !discard &&
@@ -194,7 +200,7 @@ function switchGame(next: LocalGame, discard = false) {
       "Replace unsaved game?",
       "This device could not save the game. Save a PGN first to keep a copy.",
       "Replace game",
-      () => switchGame(next, true),
+      () => switchGame(next, onStart, true),
     );
     return;
   }
@@ -215,6 +221,7 @@ function switchGame(next: LocalGame, discard = false) {
   engineNotice = "";
   game = next;
   store();
+  onStart?.();
   leave();
 }
 
@@ -380,12 +387,14 @@ function computer(control?: Control) {
   const engines = grid();
   engines.setAttribute("role", "group");
   engines.setAttribute("aria-label", "Engine");
-  let strong = game.opponent?.stockfish === true;
-  const builtIn = action("Built-in", () => choose(false), "choice", engines);
+  const initialEngine = preferStockfish();
+  let strong = initialEngine;
   const fish = action("Stockfish 19", () => choose(true), "choice", engines);
+  const builtIn = action("Built-in", () => choose(false), "choice", engines);
   const notice = document.createElement("p");
-  notice.textContent =
-    "Stockfish Lite runs on this device. The first use needs a 1.9 MB download in the browser.";
+  notice.textContent = native
+    ? "Stockfish Lite is included on this device."
+    : "Stockfish Lite runs on this device. The first use needs a 1.9 MB download in the browser.";
   options.append(notice);
   function choose(value: boolean) {
     strong = value;
@@ -411,6 +420,9 @@ function computer(control?: Control) {
           },
           clock,
         ),
+        () => {
+          if (strong !== initialEngine) rememberEngine(strong);
+        },
       );
     },
     "primary",
@@ -837,7 +849,13 @@ function render() {
     if (ended) {
       control(
         "Rematch",
-        () => switchGame({ ...newGame(opponent, game.clock), fen: game.fen }),
+        () => {
+          const next = opponent && {
+            ...opponent,
+            stockfish: preferStockfish(),
+          };
+          switchGame({ ...newGame(next, game.clock), fen: game.fen });
+        },
         "primary",
       );
       control("Invite a friend", create);
@@ -848,6 +866,8 @@ function render() {
         "primary",
       );
       control("Invite a friend", create);
+      if (opponent && !game.clock && !game.fen)
+        control("Pass and play", () => switchGame(newGame()));
       if (RANKED) control("Rated game", ranked);
     }
   }
@@ -1046,7 +1066,7 @@ async function main() {
   button("study").onclick = studyTools;
   button("mark").onclick = () => marks.begin();
   button("new").onclick = () => {
-    const replacing = !game.opponent && game.moves.length > 0;
+    const replacing = game.moves.length > 0;
     dialog(
       "New game",
       replacing ? "You can return to this game in More → Recent games." : "",
@@ -1056,12 +1076,11 @@ async function main() {
       const control = getTime();
       if (control !== false) run(control);
     };
+    action("Play computer", withClock(computer), "primary");
     action(
-      replacing ? "New game" : "Pass and play",
+      "Pass and play",
       withClock((clock) => switchGame(newGame(undefined, clock))),
-      "primary",
     );
-    action("Play computer", withClock(computer));
     action("Invite a friend", create);
   };
   bindReplay(
@@ -1088,7 +1107,7 @@ async function main() {
     );
     const text = document.createElement("p");
     text.textContent =
-      "Play both sides here or choose Play computer for a solo game. Save PGN to keep a copy. To play online, send a private link and compare the pairing code before you both select Ready. Keep the app open to reconnect. Clocks continue while you are away.";
+      "Move a white piece to play the computer. Choose New game to adjust difficulty or play both sides. Save PGN to keep a copy. To play online, send a private link and compare the pairing code before you both select Ready. Keep the app open to reconnect. Clocks continue while you are away.";
     options.append(text);
     const tools = document.createElement("p");
     tools.textContent =

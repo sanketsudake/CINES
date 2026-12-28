@@ -1,10 +1,32 @@
 import { computerUrl } from "./assets";
+import { native } from "./platform";
 export const levels = ["Beginner", "Casual", "Intermediate", "Advanced"];
 export type Opponent = {
   humanWhite: boolean;
   level: number;
   stockfish?: boolean;
 };
+
+const engineKey = "cines.engine.v1";
+export function preferStockfish() {
+  try {
+    return localStorage.getItem(engineKey) !== "built-in";
+  } catch {
+    return true;
+  }
+}
+
+export function rememberEngine(stockfish: boolean) {
+  try {
+    localStorage.setItem(engineKey, stockfish ? "stockfish" : "built-in");
+  } catch {
+    // The chosen engine still applies to this game.
+  }
+}
+
+export function defaultOpponent(): Opponent {
+  return { humanWhite: true, level: 1, stockfish: preferStockfish() };
+}
 
 export function validOpponent(value: Opponent) {
   return (
@@ -13,6 +35,24 @@ export function validOpponent(value: Opponent) {
     Number.isInteger(value.level) &&
     !!levels[value.level]
   );
+}
+
+const stockfishPath = "/engines/19.0.2/stockfish-19-lite-single";
+
+// A move can finish before the first service worker claims the board.
+// Replay only the missing reads through it, reusing the browser's HTTP cache.
+function cacheFirstSearch() {
+  const cache = async () => {
+    for (const suffix of [".js", ".wasm"]) {
+      const url = stockfishPath + suffix;
+      if (!(await caches.match(url)))
+        await fetch(url, { cache: "force-cache" });
+    }
+  };
+  const fill = () => void cache().catch(() => {});
+  const sw = navigator.serviceWorker;
+  if (sw.controller) fill();
+  else sw.addEventListener("controllerchange", fill, { once: true });
 }
 
 // Reuse one worker across turns. Cancelling also discards replies already queued
@@ -52,8 +92,14 @@ export class Search {
     };
     try {
       const fresh = !this.worker;
+      const beforeInstall =
+        fresh &&
+        strong &&
+        !native &&
+        "serviceWorker" in navigator &&
+        !navigator.serviceWorker.controller;
       const worker = (this.worker ??= strong
-        ? new Worker("/engines/19.0.2/stockfish-19-lite-single.js")
+        ? new Worker(stockfishPath + ".js")
         : new Worker(computerUrl, { type: "module" }));
       this.timer = window.setTimeout(fail, 15000);
       worker.onmessage = ({ data }) => {
@@ -61,6 +107,7 @@ export class Search {
         if (strong) {
           if (data === "uciok") {
             worker.postMessage("isready");
+            if (beforeInstall) cacheFirstSearch();
             return;
           }
           if (data === "readyok") {

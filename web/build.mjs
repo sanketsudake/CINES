@@ -29,7 +29,11 @@ for (const lib of ["core", "app", "share", "haptics", "ios", "android"]) {
   );
 }
 await build({
-  entryPoints: { play: "ui/app.ts", computer: "ui/computer.ts" },
+  entryPoints: {
+    play: "ui/app.ts",
+    computer: "ui/computer.ts",
+    study: "ui/study-worker.ts",
+  },
   outdir: "dist",
   bundle: true,
   minify: true,

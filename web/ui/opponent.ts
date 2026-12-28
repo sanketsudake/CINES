@@ -30,6 +30,7 @@ export class Search {
     level: number,
     apply: (move: string) => boolean,
     render: () => void,
+    fen?: string,
   ) {
     if (this.timer || this.failed) return;
     const fail = () => {
@@ -51,7 +52,7 @@ export class Search {
       worker.onerror = () => {
         if (worker === this.worker) fail();
       };
-      worker.postMessage({ moves, level });
+      worker.postMessage({ moves, level, fen });
     } catch {
       fail();
     }

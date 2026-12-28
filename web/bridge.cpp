@@ -1,6 +1,8 @@
 #include "chess/Captures.hpp"
+#include "chess/Fen.hpp"
 #include "chess/Game.hpp"
 #include "chess/Pgn.hpp"
+#include "chess/San.hpp"
 #include "chess/Search.hpp"
 #include <emscripten/emscripten.h>
 #include <random>
@@ -10,6 +12,7 @@
 namespace {
 chess::Game game;
 std::string buffer;
+char input[512];
 const char* copy(std::string s)
 {
     buffer = std::move(s);
@@ -20,6 +23,26 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void resetGame()
 {
     game.reset();
+}
+EMSCRIPTEN_KEEPALIVE char* notationInput()
+{
+    return input;
+}
+EMSCRIPTEN_KEEPALIVE int startFen()
+{
+    const auto parsed = chess::fen::parse(input);
+    const auto* pos = std::get_if<chess::Position>(&parsed);
+    if (!pos || pos->fullmoveNumber > 1000000 || pos->halfmoveClock > 1000000
+        || chess::validatePosition(*pos) != chess::PositionError::None)
+        return 0;
+    game.reset(*pos);
+    return 1;
+}
+EMSCRIPTEN_KEEPALIVE const char* readSan()
+{
+    if (game.isOver() || !game.playSan(input))
+        return "";
+    return copy(game.lastMove()->move.toUci());
 }
 EMSCRIPTEN_KEEPALIVE int playMove(int from, int to, int promotion)
 {

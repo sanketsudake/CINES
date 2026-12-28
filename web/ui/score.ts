@@ -6,15 +6,25 @@ export function score(
   moves: readonly string[],
   ply: number,
   review?: (ply: number) => void,
+  fen?: string,
 ) {
+  const fields = fen?.split(" ");
+  const offset = fields?.[1] === "b" ? 1 : 0;
+  const first = Number(fields?.[5] ?? 1);
   const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop < 16;
   const old = list.querySelector<HTMLButtonElement>("[aria-current]");
   const previous = old?.dataset.ply;
-  let i = 0;
-  for (; i < moves.length; i += 2) {
-    let row = list.children[i / 2];
+  let i = -offset;
+  for (; moves.length && i < moves.length; i += 2) {
+    const index = (i + offset) / 2;
+    let row = list.children[index];
     const key =
-      (review ? "local " : "") + moves[i] + " " + (moves[i + 1] ?? "");
+      first +
+      " " +
+      (review ? "local " : "") +
+      moves[i] +
+      " " +
+      (moves[i + 1] ?? "");
     if (row?.getAttribute("data-moves") === key) continue;
     if (!row) {
       row = document.createElement("div");
@@ -22,10 +32,15 @@ export function score(
     }
     row.setAttribute("data-moves", key);
     const number = document.createElement("span");
-    number.textContent = i / 2 + 1 + ".";
+    number.textContent = first + index + ".";
     row.replaceChildren(number);
     for (let j = i; j < Math.min(i + 2, moves.length); j++) {
       const span = document.createElement("span");
+      if (j < 0) {
+        span.textContent = "…";
+        row.append(span);
+        continue;
+      }
       span.textContent = moves[j];
       if (!review) {
         row.append(span);
@@ -36,18 +51,22 @@ export function score(
       target.tabIndex = -1;
       target.setAttribute(
         "aria-label",
-        "Review " + number.textContent + (j % 2 ? ".. " : " ") + moves[j],
+        "Review " +
+          number.textContent +
+          ((j + offset) % 2 ? ".. " : " ") +
+          moves[j],
       );
       target.onclick = () => review(j + 1);
       target.append(span);
       row.append(target);
     }
   }
-  while (list.children.length > i / 2) list.lastElementChild?.remove();
+  while (list.children.length > (i + offset) / 2)
+    list.lastElementChild?.remove();
   const selected =
     review && ply
-      ? (list.children[Math.floor((ply - 1) / 2)]?.children[
-          ply % 2 ? 1 : 2
+      ? (list.children[Math.floor((ply + offset - 1) / 2)]?.children[
+          (ply + offset) % 2 ? 1 : 2
         ] as HTMLButtonElement)
       : undefined;
   if (old !== selected) {

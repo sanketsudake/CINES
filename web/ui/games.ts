@@ -11,6 +11,8 @@ export interface LocalGame {
   key: string;
   updated: number;
   moves: string[];
+  fen?: string;
+  study?: string;
   opponent?: Opponent;
   clock?: Clock;
   finish?: "resign" | "accepted" | "flag";
@@ -30,12 +32,19 @@ export function newGame(opponent?: Opponent, control?: Control): LocalGame {
   };
 }
 
+export function whiteTurn(game: LocalGame, ply = game.moves.length) {
+  return (game.fen?.split(" ")[1] !== "b") === (ply % 2 === 0);
+}
+export function recordPgn(game: LocalGame, rules: Rules) {
+  return game.study ?? rules.pgn(game.result);
+}
 function outcome(game: LocalGame, rules: Rules): Result {
+  if (game.study) return game.result;
   const automatic = rules.result;
   if (automatic !== "*") return automatic;
   if (game.finish === "flag") return rules.flag;
   if (game.finish === "accepted") return "1/2-1/2";
-  if (game.finish === "resign") return game.moves.length % 2 ? "1-0" : "0-1";
+  if (game.finish === "resign") return whiteTurn(game) ? "0-1" : "1-0";
   return "*";
 }
 
@@ -43,6 +52,13 @@ function valid(game: LocalGame) {
   return (
     hex(game?.key) &&
     count(game.updated, 8640000000000000) &&
+    (game.fen === undefined ||
+      (typeof game.fen === "string" && game.fen.length < 512)) &&
+    (game.study === undefined ||
+      (typeof game.study === "string" &&
+        game.study.length <= 1048576 &&
+        !game.clock &&
+        !game.opponent)) &&
     Array.isArray(game.moves) &&
     game.moves.length <= maxMoves &&
     game.moves.every((m) => typeof m === "string" && uci.test(m)) &&
@@ -58,7 +74,7 @@ function valid(game: LocalGame) {
 }
 
 const hasGame = (game: LocalGame) =>
-  !!(game.moves.length || game.finish || game.clock);
+  !!(game.moves.length || game.finish || game.clock || game.fen || game.study);
 
 function past(): LocalGame[] {
   const games = JSON.parse(localStorage.getItem(archive) ?? "[]");
@@ -88,7 +104,7 @@ export function restore(rules: Rules) {
   const game = read();
   if (game === undefined) return newGame();
   if (!game) throw Error("Invalid game");
-  if (!rules.load(game.moves)) throw Error("Invalid position");
+  if (!rules.load(game.moves, game.fen)) throw Error("Invalid position");
   game.result = outcome(game, rules);
   game.opening = rules.san.slice(0, 6).join(" ");
   return game;
@@ -153,6 +169,8 @@ export function forgetPast(game: LocalGame) {
 }
 
 export function gameTitle(game: LocalGame) {
+  if (game.study) return "Study";
+  if (game.fen) return "Custom position";
   const player = game.opponent;
   return player
     ? levels[player.level] +
@@ -162,7 +180,10 @@ export function gameTitle(game: LocalGame) {
 }
 
 export function statistics(games: LocalGame[]) {
-  const finished = games.filter((g) => g.result !== "*");
+  const finished = games.filter(
+    (g) =>
+      !g.study && (!g.fen || g.moves.length || g.finish) && g.result !== "*",
+  );
   const solo = finished.filter((g) => g.opponent);
   const wins = solo.filter(
     (g) => g.result === (g.opponent!.humanWhite ? "1-0" : "0-1"),

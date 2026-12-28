@@ -907,3 +907,53 @@ button.choice[aria-pressed="true"] {
     padding-inline: 6px;
   }
 }
+
+dialog[data-wide] {
+  width: min(94%, 600px);
+}
+#options [role="status"]:empty {
+  display: none;
+}
+#options input[type="file"] {
+  font-size: 14px;
+  min-width: 0;
+}
+.diagram {
+  display: grid;
+  grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
+  width: min(100%, 50svh);
+  margin: auto;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+#options .diagram .cell {
+  padding: 0;
+  min-height: 0;
+}
+#options .diagram img {
+  width: 88%;
+}
+.palette {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+#options .palette button {
+  padding: 2px;
+}
+#options .palette img {
+  width: 100%;
+  max-width: 40px;
+}
+#options input,
+#options select {
+  min-width: 0;
+}
+#options textarea {
+  min-width: 0;
+}
+#options .tool-grid label {
+  align-content: space-between;
+}

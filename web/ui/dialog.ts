@@ -5,7 +5,14 @@ export const options = element("options");
 export const alertUser = (message: string) => {
   element("notice").textContent = message;
 };
+let cleanup: (() => void) | undefined;
+export function onDismiss(dispose: () => void) {
+  cleanup = dispose;
+}
 export const close = () => {
+  cleanup?.();
+  cleanup = undefined;
+  delete sheet.dataset.wide;
   sheet.close();
   options.replaceChildren();
   delete sheet.dataset.promotion;
@@ -19,6 +26,7 @@ export function dialog(title: string, text = "") {
     options.append(p);
   }
   sheet.showModal();
+  sheet.scrollTop = 0;
 }
 export function action(
   text: string,

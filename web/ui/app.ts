@@ -24,7 +24,15 @@ import { hex, id, maxMoves, type Seat } from "../shared/protocol";
 import { Session, profile } from "./session";
 import { parseInvite, takeInvitation, site } from "./invitations";
 import { Search, levels } from "./opponent";
-import { newGame, restore, save, type LocalGame } from "./games";
+import { editor, grid, positionEditor } from "./study";
+import {
+  newGame,
+  restore,
+  save,
+  whiteTurn,
+  recordPgn,
+  type LocalGame,
+} from "./games";
 import {
   native,
   canShare,
@@ -36,6 +44,7 @@ import {
 declare const RANKED: boolean;
 const status = element("status");
 let game = newGame();
+let module: WebAssembly.Module;
 let rules: Rules, board: Board;
 let flipped = false,
   offer = false,
@@ -50,7 +59,7 @@ const undone: string[][] = [];
 const timer = new LocalTimer();
 const timed = () => !session && !!game.clock && game.result === "*";
 function expired() {
-  if (!timed() || !timer.tick(game.moves.length % 2 === 0)) return false;
+  if (!timed() || !timer.tick(whiteTurn(game))) return false;
   timer.stop();
   cancelAnalysis();
   game.finish = "flag";
@@ -93,20 +102,25 @@ function review(ply?: number) {
 }
 
 function takeBack(redo: boolean) {
-  if (session || game.clock || reviewing !== undefined || game.finish) return;
+  if (
+    session ||
+    game.study ||
+    game.clock ||
+    reviewing !== undefined ||
+    game.finish
+  )
+    return;
   if (redo) {
     const turn = undone.pop();
     if (!turn) return;
     game.moves.push(...turn);
   } else {
     if (button("undo").disabled) return;
-    const pair =
-      game.opponent &&
-      game.opponent.humanWhite === (game.moves.length % 2 === 0);
+    const pair = game.opponent && game.opponent.humanWhite === whiteTurn(game);
     undone.push(game.moves.splice(pair ? -2 : -1));
   }
   cancelAnalysis();
-  rules.load(game.moves);
+  rules.load(game.moves, game.fen);
   store();
   render();
 }
@@ -117,8 +131,7 @@ function suggest() {
     timed() ||
     reviewing !== undefined ||
     game.result !== "*" ||
-    (game.opponent &&
-      game.opponent.humanWhite !== (game.moves.length % 2 === 0))
+    (game.opponent && game.opponent.humanWhite !== whiteTurn(game))
   )
     return;
   close();
@@ -143,6 +156,7 @@ function suggest() {
       alertUser("Hint unavailable. Try again.");
       render();
     },
+    game.fen,
   );
 }
 
@@ -170,8 +184,8 @@ function switchGame(next: LocalGame, discard = false) {
   }
   if (timed() && expired()) return;
   if (timed()) store();
-  if (!rules.load(next.moves)) {
-    rules.load(game.moves);
+  if (!rules.load(next.moves, next.fen)) {
+    rules.load(game.moves, game.fen);
     if (reviewing !== undefined) rules.showPosition(reviewing);
     dialog(
       "Cannot open game",
@@ -187,16 +201,39 @@ function switchGame(next: LocalGame, discard = false) {
   leave();
 }
 
+function playHere() {
+  const copy = newGame();
+  copy.fen = game.fen;
+  copy.moves = game.moves.slice(0, reviewing);
+  switchGame(copy);
+}
+function studyTools() {
+  if (session || timed()) return;
+  dialog("Study and practice");
+  const group = grid();
+  action("Open PGN", () => editor(switchGame), "", group);
+  action(
+    "Set up position",
+    () => positionEditor(rules.fen, new Rules(module), switchGame),
+    "",
+    group,
+  );
+  if (game.moves.length || game.study)
+    action("Edit study", () => editor(switchGame, recordPgn(game, rules)));
+}
 function tools() {
   if (session) return;
   dialog("Game tools");
-  action("Recent games", () => historyDialog(game, switchGame), "primary");
+  const group = grid();
+  action(
+    "Recent games",
+    () => historyDialog(game, switchGame),
+    "primary",
+    group,
+  );
+  if (!timed()) action("Study", studyTools, "", group);
   if (reviewing !== undefined && rules.result === "*") {
-    action("Play from here", () => {
-      const copy = newGame();
-      copy.moves = game.moves.slice(0, reviewing);
-      switchGame(copy);
-    });
+    action("Play from here", playHere);
   } else if (reviewing === undefined && undone.length && !game.finish) {
     action("Redo", () => {
       close();
@@ -209,12 +246,12 @@ function tools() {
   action("Copy FEN", () => void copyText("FEN", rules.fen), "", copies);
   action(
     "Copy PGN",
-    () => void copyText("PGN", rules.pgn(game.result)),
+    () => void copyText("PGN", recordPgn(game, rules)),
     "",
     copies,
   );
-  if (reviewing !== undefined || game.result !== "*") return;
-  const white = game.moves.length % 2 === 0;
+  if (reviewing !== undefined || game.study || game.result !== "*") return;
+  const white = whiteTurn(game);
   if (game.opponent && game.opponent.humanWhite !== white) return;
   if (!timed() && game.moves.length < maxMoves)
     action(hint ? "Hide hint" : "Hint", suggest);
@@ -262,7 +299,11 @@ function leave() {
   offer = false;
   current = "";
   close();
-  rules.load(game.moves);
+  rules.load(game.moves, game.fen);
+  if (game.study && game.moves.length) {
+    reviewing = 0;
+    rules.showPosition(0);
+  }
   render();
 }
 function start(setup: (s: Session) => void) {
@@ -480,9 +521,10 @@ function localMove(uci: string) {
     session ||
     reviewing !== undefined ||
     game.result !== "*" ||
+    game.study ||
     game.moves.length >= maxMoves ||
     expired() ||
-    !rules.load([...game.moves, uci])
+    !rules.load([...game.moves, uci], game.fen)
   )
     return false;
   if (hint) cancelAnalysis();
@@ -506,10 +548,7 @@ function move(choices: string[]) {
       offer = false;
       return;
     }
-    if (
-      !game.opponent ||
-      game.opponent.humanWhite === (game.moves.length % 2 === 0)
-    )
+    if (!game.opponent || game.opponent.humanWhite === whiteTurn(game))
       localMove(uci);
   };
   if (choices.length === 1) {
@@ -532,7 +571,9 @@ function move(choices: string[]) {
         >
       )[move[4]],
     );
-    b.append(piece(rules.san.length % 2 ? move[4] : move[4].toUpperCase()));
+    b.append(
+      piece(rules.fen.split(" ")[1] === "b" ? move[4] : move[4].toUpperCase()),
+    );
   }
 }
 let clockTimer = 0;
@@ -575,7 +616,7 @@ function render() {
   if (s && current !== rev && moves.length) feedback();
   current = rev;
   const ply = reviewing ?? moves.length;
-  const white = ply % 2 === 0,
+  const white = net ? ply % 2 === 0 : whiteTurn(game, ply),
     mine = s?.white === net?.seat;
   const result = net
     ? (s?.result ?? rules.result)
@@ -680,11 +721,15 @@ function render() {
   } else if (reviewing !== undefined) {
     title = ply
       ? "After " +
-        Math.ceil(ply / 2) +
-        (ply % 2 ? ". " : "… ") +
+        (Number(rules.fen.split(" ")[5]) - Number(white)) +
+        (white ? "… " : ". ") +
         rules.san[ply - 1] +
         check
       : "Starting position";
+  } else if (game.study) {
+    title = "Study";
+    if (rules.result === "*") control("Play from here", playHere, "primary");
+    control("Edit study", () => editor(switchGame, game.study));
   } else if (thinking) {
     title = search.failed ? "Computer unavailable" : "Computer is thinking…";
     if (search.failed) {
@@ -718,7 +763,7 @@ function render() {
     if (ended) {
       control(
         "Rematch",
-        () => switchGame(newGame(opponent, game.clock)),
+        () => switchGame({ ...newGame(opponent, game.clock), fen: game.fen }),
         "primary",
       );
       control("Invite a friend", create);
@@ -780,6 +825,8 @@ function render() {
           : "Pass and play";
   button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
   button("online").disabled = false;
+  button("study").hidden =
+    !!net || timed() || (!!local.length && reviewing === undefined);
   button("review").hidden =
     !!net || timed() || !local.length || reviewing !== undefined;
   element("replay").hidden = reviewing === undefined;
@@ -788,13 +835,14 @@ function render() {
   button("new").hidden = !!net;
   button("undo").hidden = button("more").hidden = !!net;
   button("undo").disabled =
+    !!game.study ||
     !!game.clock ||
     reviewing !== undefined ||
     !!game.finish ||
     local.length <= (opponent?.humanWhite === false ? 1 : 0);
   button("export").disabled = net
     ? s?.phase !== "final"
-    : !local.length && !ended;
+    : !local.length && !ended && !game.fen && !game.study;
   const balance = rules.materialBalance;
   for (const [key, color] of [
     ["top", flipped],
@@ -838,15 +886,22 @@ function render() {
     net
       ? !!net.canPlay
       : reviewing === undefined &&
+          !game.study &&
           !ended &&
           !thinking &&
           local.length < maxMoves,
     hint === "pending" ? "" : hint,
   );
-  score(element("score"), rules.san, ply, net || timed() ? undefined : review);
+  score(
+    element("score"),
+    rules.san,
+    ply,
+    net || timed() ? undefined : review,
+    net ? undefined : game.fen,
+  );
   scheduleClocks();
   if (thinking && opponent)
-    search.request(local, opponent.level, localMove, render);
+    search.request(local, opponent.level, localMove, render, game.fen);
 }
 async function main() {
   // The recovery link bypasses pre-versioned caches. Keep reloads on the offline start URL.
@@ -859,7 +914,8 @@ async function main() {
     else incoming = card;
   });
   const bytes = await fetch(rulesUrl).then((r) => r.arrayBuffer());
-  rules = new Rules(await WebAssembly.compile(bytes));
+  module = await WebAssembly.compile(bytes);
+  rules = new Rules(module);
   try {
     game = restore(rules);
     flipped = game.opponent?.humanWhite === false;
@@ -873,6 +929,7 @@ async function main() {
   sheet.oncancel = close;
   button("online").onclick = () => (session ? leavePrompt() : join());
   button("more").onclick = tools;
+  button("study").onclick = studyTools;
   button("new").onclick = () => {
     const replacing = !game.opponent && game.moves.length > 0;
     dialog(
@@ -906,7 +963,7 @@ async function main() {
   };
   button("export").onclick = () => {
     void exportPgn(
-      rules.pgn(session ? session.state?.result : game.result),
+      session ? rules.pgn(session.state?.result) : recordPgn(game, rules),
     ).catch(() => alertUser("Export cancelled."));
   };
   button("help").onclick = () => {

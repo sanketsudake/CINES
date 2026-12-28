@@ -905,3 +905,76 @@ test("local clocks add the increment, survive reload and stop on timeout", async
   await openRecent(page);
   await expect(page.locator(".recent button")).toHaveCount(3);
 });
+
+test("FEN editor starts a black move, restores numbering and protects against bad positions", async ({
+  page,
+}, info) => {
+  await load(page);
+  await click(page, "Study");
+  await click(page, "Set up position");
+  const input = page.getByLabel("Position (FEN)");
+  await input.fill("8/8/8/8/8/8/8/8 b - - 0 1");
+  await click(page, "Play position");
+  await expect(page.locator("#options [role=status]")).toContainText(
+    "Check the FEN",
+  );
+  await input.fill("4k2r/8/8/8/8/8/8/4K3 b k - 0 12");
+  await click(page, "Update board");
+  await expect(page.locator(".diagram img")).toHaveCount(3);
+  await page.screenshot({ path: info.outputPath("editor.png") });
+  await click(page, "Play position");
+  await expect(page.locator("#status")).toHaveText("Black to move");
+  await move(page, "e8g8");
+  await expect(page.locator("#score")).toContainText("12.…O-O");
+  await page.reload();
+  await expect(page.locator("#status")).toHaveText("White to move");
+  await press(page.locator("#score button").first());
+  await expect(page.locator("#status")).toHaveText("After 12… O-O");
+  await click(page, "Back to game");
+  await click(page, "Undo");
+  await expect(page.locator("#score")).toBeEmpty();
+  await expect(page.locator("#status")).toHaveText("Black to move");
+});
+test("PGN file and pasted studies keep variations and reject illegal lines", async ({
+  page,
+}) => {
+  await load(page);
+  await move(page, "d2d4");
+  await click(page, "More");
+  await click(page, "Study");
+  await click(page, "Open PGN");
+  const field = page.getByLabel("Game notation");
+  await field.fill("1. e4 e5 (1... c5 2. Qh9) *");
+  await click(page, "Open game");
+  await expect(page.locator("#options [role=status]")).toContainText(
+    "Cannot play Qh9",
+  );
+  await expect(page.locator("#score")).toContainText("d4");
+  const pgn =
+    '[Event "Example"]\n\n1. e4! {Centre} e5 (1... c5 2. Nf3 (2. Nc3)) 2. Nf3 $1 *';
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "study.pgn",
+      mimeType: "application/x-chess-pgn",
+      buffer: Buffer.from(pgn),
+    });
+  await expect(field).toHaveValue(pgn);
+  await click(page, "Open game");
+  await expect(page.locator("#options .recent button")).toHaveCount(3);
+  await click(page, "Open main line");
+  await expect(page.locator("#status")).toHaveText("Starting position");
+  await click(page, "Next move");
+  await expect(page.locator("#status")).toHaveText("After 1. e4");
+  const download = page.waitForEvent("download");
+  await click(page, "Save PGN");
+  let text = "";
+  for await (const part of await (await download).createReadStream())
+    text += part;
+  expect(text).toBe(pgn);
+  await click(page, "Back to game");
+  await click(page, "Play from here");
+  await move(page, "b8c6");
+  await openRecent(page);
+  await expect(page.locator(".recent button")).toHaveCount(3);
+});

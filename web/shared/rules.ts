@@ -8,6 +8,9 @@ interface Core {
   memory: WebAssembly.Memory;
   _initialize(): void;
   resetGame(): void;
+  notationInput(): number;
+  startFen(): number;
+  readSan(): number;
   goToPly(ply: number): number;
   playMove(from: number, to: number, promotion: number): number;
   positionFen(): number;
@@ -30,6 +33,28 @@ export class Rules {
   private notation: string[] = [];
   private decoder = new TextDecoder();
   private reviewing = false;
+  private start = "";
+  private encoder = new TextEncoder();
+  private input(value: string) {
+    if (!value || value.length >= 512 || value.includes("\0")) return false;
+    const bytes = this.encoder.encode(value + "\0");
+    if (bytes.length > 512) return false;
+    new Uint8Array(this.core.memory.buffer).set(
+      bytes,
+      this.core.notationInput(),
+    );
+    return true;
+  }
+  // Importers run in their own instance. Never parse into a live board.
+  playSan(value: string) {
+    if (this.reviewing || !this.input(value)) return "";
+    const move = this.read(this.core.readSan());
+    if (move) {
+      this.moves.push(move);
+      this.notation.push(this.read(this.core.lastSan()));
+    }
+    return move;
+  }
   constructor(module: WebAssembly.Module) {
     const unsupported = () => {
       throw new Error("Unexpected file access");
@@ -59,13 +84,17 @@ export class Rules {
     this.reviewing = ply !== this.moves.length;
     return true;
   }
-  load(moves: readonly string[]) {
+  load(moves: readonly string[], start = "") {
     if (this.reviewing) this.showPosition(this.moves.length);
     if (
+      this.start !== start ||
       this.moves.length > moves.length ||
       this.moves.some((m, i) => m !== moves[i])
     ) {
-      this.core.resetGame();
+      if (start) {
+        if (!this.input(start) || !this.core.startFen()) return false;
+      } else this.core.resetGame();
+      this.start = start;
       this.moves = [];
       this.notation = [];
     }

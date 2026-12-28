@@ -8,11 +8,11 @@ const engine = fetch(rulesUrl)
   .then((module) => new Rules(module));
 self.onmessage = async ({
   data,
-}: MessageEvent<{ moves: string[]; level: number }>) => {
+}: MessageEvent<{ moves: string[]; level: number; fen?: string }>) => {
   try {
     const rules = await engine;
     self.postMessage(
-      rules.load(data.moves) ? rules.computerMove(data.level) : "",
+      rules.load(data.moves, data.fen) ? rules.computerMove(data.level) : "",
     );
   } catch {
     self.postMessage("");

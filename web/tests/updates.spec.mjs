@@ -43,12 +43,15 @@ test("a fresh board replaces the old offline cache without reloading another tab
       return res.end(
         '<script>navigator.serviceWorker.register("/sw.js")</script>',
       );
-    if (phase === "interrupted") {
-      if (path === "/")
+    if (phase === "interrupted" || phase === "complete") {
+      if (path === "/" || (phase === "complete" && path === "/sw.js"))
         return res.end(
-          readFileSync(file, "utf8").replaceAll(/\?v=[0-9a-f]{16}/g, "?v=aaaaaaaaaaaaaaaa"),
+          readFileSync(file, "utf8")
+            .replace("<title>", "<title>Complete ")
+            .replaceAll(/(cines-|\?v=)[0-9a-f]{16}/g, "$1aaaaaaaaaaaaaaaa"),
         );
-      if (req.url.includes("aaaaaaaaaaaaaaaa")) return res.writeHead(503).end();
+      if (phase === "interrupted" && req.url.includes("aaaaaaaaaaaaaaaa"))
+        return res.writeHead(503).end();
     }
     if (path === "/" && phase === "next")
       return res.end(
@@ -91,8 +94,22 @@ test("a fresh board replaces the old offline cache without reloading another tab
     phase = "interrupted";
     await fresh.reload();
     await expect(fresh.getByText("Play computer")).toBeVisible();
+    await expect(fresh).not.toHaveTitle(/^Complete /);
+    phase = "complete";
+    await fresh.evaluate(async () => {
+      const sw = navigator.serviceWorker;
+      const change = new Promise((resolve) =>
+        sw.addEventListener("controllerchange", () => resolve(), {
+          once: true,
+        }),
+      );
+      await (await sw.ready).update();
+      await change;
+    });
+    expect(await page.evaluate(() => window.seatStillOpen)).toBe(true);
     await context.setOffline(true);
     await fresh.reload();
+    await expect(fresh).toHaveTitle(/^Complete /);
     await expect(fresh.getByText("Play computer")).toBeVisible();
   } finally {
     server.close();

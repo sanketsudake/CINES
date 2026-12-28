@@ -34,11 +34,35 @@ The default is White at Casual level.
 Choose **Start game**.
 The web opponent uses the desktop built-in C++ engine compiled to WebAssembly.
 It runs in a background worker on the device and works offline.
-Stockfish is an optional desktop engine.
+For a stronger local opponent, select **Stockfish 19**.
+The first search in a browser downloads about 1.9 MB.
+Let it play one move while online before relying on the cached engine.
+If it cannot start, the board falls back to the built-in opponent.
+The mobile test packages include both engines.
+See the [unmodified Stockfish.js source](https://github.com/nmrugg/stockfish.js/tree/6ab3d63f7fe06d609b113f1caff2eac039542843) and the license under **Credits**.
+
+In untimed games you can take back a turn or ask for a hint.
 **Undo** takes back your last move and the computer reply together.
 Use **More → Redo** to restore that turn before you play another move.
 Use **More → Hint** to highlight a suggested move without playing it.
-The hint uses the built-in engine on this device.
+The hint uses the selected engine at its strongest level.
+
+## Use local clocks
+
+Choose **New game** for two players on one device or **Play computer** for solo play.
+The default is **Untimed**.
+For **3 + 2**, each player starts with three minutes and gets two seconds after each move.
+Other presets are **1 + 0**, **5 + 0** and **10 + 5**.
+Use **Custom** for 1 to 86,400 starting seconds and 0 to 3,600 extra seconds per move.
+
+The clock starts when the game opens.
+The clock runs while you choose a promotion or answer a draw offer.
+It pauses when you hide the page or leave the local board.
+Close the app normally to save the remaining time.
+A private room uses the server clock and keeps running while you are away.
+During timed local play the board disables hints, undo, replay, study and markings.
+Review becomes available after the game ends.
+Press **T** with the board focused to send the turn and clocks to the screen reader.
 
 ## Finish or resume a local game
 
@@ -74,6 +98,47 @@ On macOS you can also use **Command** in place of **Ctrl**.
 
 Private rooms do not use local history, hints, move review or undo.
 Save a completed private game as PGN before leaving or starting a rematch.
+
+## Study and practice
+
+Select **Study** beside **Moves** on the starting board or choose **More → Study** during an untimed local game.
+
+- **Puzzles** has the same 1,200 exercises, daily rotation, levels and themes as desktop.
+  Use **Practise my level** to progress after ten distinct solutions per level.
+  The board plays replies and accepts any immediate checkmate.
+  Solved puzzles and streaks stay on this device.
+- **Openings** searches 3,865 lines by name, ECO code or moves.
+  Select **Continue my moves** for an exact match to the current move order.
+  Step through a line and use **Play this position** to keep the moves up to that point.
+- **Open PGN** accepts a file or pasted text.
+  **Edit study** opens the notation of the current game.
+  Put the cursor after a move and use **Comment** or **Variation** to insert delimiters.
+  Choose **Open main line** to retain the PGN with its headers, comments and variations.
+  Selecting a variation opens its moves from its own starting position.
+  **Play from here** creates a playable copy.
+  The reader checks one game up to 1 MB, 4,096 half-moves per line, 16,384 in total, 2,048 variations and 32 levels of nesting.
+  It also limits repeated replay during validation of complex branches.
+- **Set up position** accepts FEN or a board you edit by hand.
+  Choose **Update board** to display pasted text.
+  Choose a piece and tap squares to place it.
+  Set the side to move, castling rights, en passant target and move counters.
+  **Play position** checks the FEN before switching games.
+- **Analyse game** reviews the full line, including in replay.
+  **Review move** checks the selected move.
+  Tap a point on the graph, use the move list or choose **Next blunder**.
+  Compare **Show best move** with **Show played move**.
+  The desktop built-in search provides estimates, even if Stockfish played the game.
+  Closing the dialog stops the analysis and keeps the original board.
+
+### Board preferences
+
+Use **More → Board settings** to select the system, light or dark theme and switch move sound on or off.
+Right-click to circle a square or drag the right button to draw an arrow.
+On touch screens choose **More → Mark board**.
+Tap two squares for an arrow or the same square twice for a circle.
+Choose **Done** to play again.
+Repeat a mark to remove it.
+Escape or a move clears the marks.
 
 ## Read the captured pieces
 
@@ -128,14 +193,15 @@ Opening a link from a message starts the web board.
 The Android and iOS test apps also accept a pasted link through **Join game**.
 The existing LAN invitation includes a private certificate and only works with the desktop build.
 
-## Desktop features still missing on the web
+## Differences from desktop
 
-| Area | Remaining desktop features |
-| --- | --- |
-| Local games | Preset and custom clocks with time saved between visits, optional move sounds and a manual theme choice |
-| Study | PGN import with annotations and variations, FEN input, position editing and the opening explorer |
-| Training | Move evaluation, game analysis, puzzles, progress tracking, arrows and circles |
-| Engine and networking | Optional Stockfish and desktop LAN hosting |
+The browser uses the hosted service for private games.
+LAN hosting and custom native engine executables remain desktop features.
+The optional web engine is the single-thread Lite edition.
+The opening book, studies, puzzles and preferences are local to the browser profile.
+Study imports and puzzle progress do not affect match statistics.
+Use **Save PGN** for a portable backup.
+Browser storage limits can reduce the number of large studies you can keep.
 
 ## Test boundaries
 

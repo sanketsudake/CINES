@@ -48,6 +48,7 @@ private:
     bool saveGame();
     void openHistory();
     void chooseNewGame();
+    void chooseGame(bool computer);
     void buildMenus();
     QWidget* buildSidePanel();
     void copyFenToClipboard();
@@ -82,6 +83,9 @@ private:
     QAction* puzzlesAction_ = nullptr;
     QAction* analysisAction_ = nullptr;
     QAction* statisticsAction_ = nullptr;
+#ifdef CINES_MULTIPLAYER
+    QAction* multiplayerAction_ = nullptr;
+#endif
     QAction* newAction_ = nullptr;
     QAction* undoAction_ = nullptr;
     QAction* redoAction_ = nullptr;

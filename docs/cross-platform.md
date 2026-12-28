@@ -21,6 +21,7 @@ Use **Copy link** or **Share link**.
 
 The browser checks the start page on each new visit.
 When the site is slow or offline, it falls back to the last installed board.
+If the new files are still downloading, the previous board can open for one more visit.
 An update never reloads an open game.
 
 ## Start a game
@@ -135,6 +136,8 @@ Select **Study** beside **Moves** on the starting board or choose **More → Stu
 Use **More → Board settings** to select the system, light or dark theme and switch move sound on or off.
 Right-click to circle a square or drag the right button to draw an arrow.
 On touch screens choose **More → Mark board**.
+In a live private game, choose **Mark board** beside **Flip**.
+Your opponent cannot see your marks.
 Tap two squares for an arrow or the same square twice for a circle.
 Choose **Done** to play again.
 Repeat a mark to remove it.
@@ -293,6 +296,16 @@ Do not change the wildcard or the root domain.
   The absolute room limit is seven days.
   Cleanup can occur later if an alarm is delayed.
   Enabled rating servers keep the player digest, rating and game count separately.
+- On first use after the service wakes, the Worker replays the game and checks the recorded moves against the decision receipts.
+  The Worker checks the saved clock bounds, result and socket bindings.
+  If an expected binding is missing on recovery, the Worker closes a waiting room or stops a live game without a winner.
+  A normal disconnect still allows a player to return.
+  Invalid records remain unavailable until cleanup.
+  Test recovery and timekeeping on the hosted service before a stable release.
+- When a room receives an update, the Worker scopes older credential records to the room and role.
+  Old and new decision receipts can coexist.
+  An older Worker cannot read the new credentials.
+  Allow active test rooms to close before rolling back to an older format.
 - The operator can run `npm run deploy:test` from `web/` after Wrangler sign-in.
   This builds and tests before publishing with rated play off.
   The CI workflow has no deployment credentials.

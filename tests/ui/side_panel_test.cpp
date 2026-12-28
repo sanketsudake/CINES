@@ -76,6 +76,11 @@ TEST(PlayingControls, OpeningPrivatePlayClearsAndSuspendsOfflineHints)
         for (auto* address : dialog->findChildren<QLineEdit*>())
             if (address->isVisible() && address->text() == QStringLiteral("playcines.ssudake.com"))
                 opened = true;
+        bool disclosed = false;
+        for (auto* label : dialog->findChildren<QLabel*>())
+            if (label->isVisible() && label->text().contains(QStringLiteral("seven days")))
+                disclosed = true;
+        EXPECT_TRUE(disclosed);
         EXPECT_FALSE(hint->isEnabled());
         EXPECT_FALSE(hint->isVisible());
         EXPECT_TRUE(thinking->text().isEmpty());

@@ -114,11 +114,16 @@ private:
             fields->setRowVisible(minutes, index != 2);
             fields->setRowVisible(extra, index != 2);
             go->setText(index == 2 ? tr("Join room") : tr("Create room"));
-            hint->setText(index == 0 ? tr("Use a private network. Keep this window open while you host.")
-                    : index == 1 ? tr("Use a trusted server with a valid certificate. Its operator can see "
-                                      "your address and game.")
-                                 : tr("Check the host and port with your friend. Use an invitation from a "
-                                      "trusted private conversation."));
+            if (index == 0) {
+                hint->setText(tr("Use a private network. Keep this window open while you host."));
+                return;
+            }
+            const auto advice = index == 1 ? tr("Use a trusted server with a valid certificate.")
+                                           : tr("Check the host and port with your friend before joining.");
+            hint->setText(advice
+                + tr(" The server sees your address and moves. On the CINES test service, "
+                     "rooms expire after seven days at most and finished games after ten "
+                     "minutes. Cleanup can take longer."));
         };
         connect(mode, &QComboBox::currentIndexChanged, this, updateFields);
         mode->setCurrentIndex(1);
@@ -229,7 +234,8 @@ private:
             const net::Invitation token{endpoint_, client_.state().value(u"room").toString(), invitation_};
             const auto link = token.link();
             QApplication::clipboard()->setText(link.isEmpty() ? token.card() : link);
-            message_->setText(tr("Copied. Share privately. Clipboard history may keep a copy."));
+            message_->setText(
+                tr("Share privately. Clipboard history, messages and browser sync may keep a copy."));
         });
         connect(ready_, &QPushButton::clicked, this, [this] { client_.submit(u"ready"_s); });
         connect(cancel_, &QPushButton::clicked, this, [this] { client_.submit(u"cancel"_s); });

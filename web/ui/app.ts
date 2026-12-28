@@ -15,6 +15,8 @@ import {
 import { timePicker, formatTime, LocalTimer, type Control } from "./clock";
 import { openings, puzzles } from "./practice";
 import { analyse } from "./analysis";
+import { preferences } from "./preferences";
+import { Marks } from "./marks";
 import { historyDialog } from "./recent";
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
@@ -46,6 +48,7 @@ import {
 declare const RANKED: boolean;
 const status = element("status");
 let game = newGame();
+let marks: Marks;
 let module: WebAssembly.Module;
 let rules: Rules, board: Board;
 let flipped = false,
@@ -262,6 +265,8 @@ function tools() {
     group,
   );
   if (!timed()) action("Study", studyTools, "", group);
+  action("Board settings", preferences, "", group);
+  if (!timed()) action("Mark board", () => marks.begin(), "", group);
   if (reviewing !== undefined && rules.result === "*") {
     action("Play from here", playHere);
   } else if (reviewing === undefined && undone.length && !game.finish) {
@@ -909,6 +914,7 @@ function render() {
       el.classList.add("absent");
     }
   }
+  marks.update(!net && !timed(), flipped, game.key + "-" + ply);
   board.update(
     rules,
     flipped,
@@ -955,6 +961,7 @@ async function main() {
     alertUser("Could not restore the local game.");
   }
   board = new Board(element("board"), move);
+  marks = new Marks(element("board"));
   button("close").onclick = close;
   sheet.oncancel = close;
   button("online").onclick = () => (session ? leavePrompt() : join());

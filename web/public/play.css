@@ -813,39 +813,37 @@ footer a {
     padding-inline: 7px;
   }
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --paper: #13221f;
-    --surface: #1b302a;
-    --line: #425d52;
-    --ink: #f6f6ea;
-    --muted: #b8c9c0;
-    --green: #9adebd;
-    --button-ink: #102821;
-    --danger: #ffae9d;
-    --warning: #ffc584;
-  }
-  .player.white .captures img {
-    background: #b8c9c0;
-    border-radius: 5px;
-  }
-  .side-picker img {
-    background: var(--ink);
-    border-radius: 50%;
-    padding: 2px;
-  }
-  .player strong:before {
-    background: #10201e;
-    border-color: #96a99e;
-  }
-  :focus-visible {
-    outline-color: #edc35e;
-  }
-  #presence:not(:empty) {
-    background: #48331b;
-    color: #ffe2b5;
-  }
+:root[data-palette="dark"] {
+  color-scheme: dark;
+  --paper: #13221f;
+  --surface: #1b302a;
+  --line: #425d52;
+  --ink: #f6f6ea;
+  --muted: #b8c9c0;
+  --green: #9adebd;
+  --button-ink: #102821;
+  --danger: #ffae9d;
+  --warning: #ffc584;
+}
+:root[data-palette="dark"] .player.white .captures img {
+  background: #b8c9c0;
+  border-radius: 5px;
+}
+:root[data-palette="dark"] .side-picker img {
+  background: var(--ink);
+  border-radius: 50%;
+  padding: 2px;
+}
+:root[data-palette="dark"] .player strong:before {
+  background: #10201e;
+  border-color: #96a99e;
+}
+:root[data-palette="dark"] :focus-visible {
+  outline-color: #edc35e;
+}
+:root[data-palette="dark"] #presence:not(:empty) {
+  background: #48331b;
+  color: #ffe2b5;
 }
 
 .time-picker {
@@ -968,4 +966,37 @@ dialog[data-wide] {
 }
 .tool-grid:empty {
   display: none;
+}
+
+#board {
+  position: relative;
+}
+#marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: #ae4815;
+  stroke: currentColor;
+  opacity: 0.9;
+}
+#marking {
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+#marking span {
+  flex-basis: 100%;
+  font-size: 15px;
+}
+#marking button {
+  flex: 1;
+}
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.theme-options button {
+  padding-inline: 4px;
 }

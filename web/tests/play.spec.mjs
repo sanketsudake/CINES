@@ -1045,3 +1045,41 @@ test("analysis compares a blunder and keeps the finished game intact", async ({
   await expect(page.locator("#details")).toHaveText("Checkmate");
   await expect(page.locator("#score")).toContainText("Qh4#");
 });
+
+test("board marks follow flips and clear on moves, settings survive reload", async ({
+  page,
+}, info) => {
+  await load(page, 360, 800);
+  await click(page, "More");
+  await click(page, "Board settings");
+  await click(page, "Dark");
+  await click(page, "Move sound off");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "dark");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "dark");
+  await click(page, "More");
+  await click(page, "Board settings");
+  await expect(
+    page.getByRole("button", { name: "Move sound on" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await click(page, "Close");
+  await click(page, "More");
+  await click(page, "Mark board");
+  await move(page, "e2e4");
+  await move(page, "d4d4");
+  await expect(page.locator("#marks path")).toHaveCount(1);
+  await expect(page.locator("#marks circle")).toHaveAttribute("cx", "350");
+  await expect(page.locator("#score")).toBeEmpty();
+  await click(page, "Done");
+  await click(page, "Flip");
+  await expect(page.locator("#marks circle")).toHaveAttribute("cx", "450");
+  await page.screenshot({ path: info.outputPath("marks.png") });
+  await move(page, "d2d4");
+  await expect(page.locator("#marks > *")).toHaveCount(0);
+  if (process.env.CINES_TOUCH !== "1") {
+    await square(page, "b8").click({ button: "right" });
+    await expect(page.locator("#marks circle")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#marks circle")).toHaveCount(0);
+  }
+});

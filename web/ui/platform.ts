@@ -1,3 +1,4 @@
+import { moveSound } from "./preferences";
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
@@ -9,6 +10,7 @@ export async function share(url: string) {
   else await navigator.share({ url });
 }
 export function feedback() {
+  moveSound();
   if (native) void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
 }
 export async function exportPgn(text: string) {

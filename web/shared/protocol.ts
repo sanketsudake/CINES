@@ -82,28 +82,36 @@ export type Command = {
   uci: string;
   offer: boolean;
 };
-export function command(raw: string): Command | null {
-  // Limit the grammar before JSON.parse can discard duplicate keys.
-  if (raw.length > 1024 || /[^ -~]|[\\[\]]/.test(raw)) return null;
-  let m: Command;
+// Wire strings never contain escapes or a colon. Counting separators before
+// conversion detects repeated keys even if a JSON parser would overwrite one.
+export function frame(raw: unknown, max: number) {
+  if (
+    typeof raw !== "string" ||
+    raw.length > max ||
+    /[^ -~]|[\\]|[:,\[] *(?:-|[0-9]+[.eE])/.test(raw) ||
+    /\[[^\]]*\[/.test(raw) ||
+    raw.indexOf("{") !== raw.lastIndexOf("{") ||
+    raw.indexOf("}") !== raw.lastIndexOf("}")
+  )
+    return null;
   try {
-    m = JSON.parse(raw);
+    const value = JSON.parse(raw);
+    if (
+      value?.v !== 1 ||
+      typeof value.type !== "string" ||
+      raw.split(":").length !== Object.keys(value).length + 1
+    )
+      return null;
+    return value;
   } catch {
     return null;
   }
-  if (
-    !m ||
-    m.v !== 1 ||
-    typeof m.type !== "string" ||
-    !Object.hasOwn(fields, m.type)
-  )
-    return null;
+}
+export function command(raw: string): Command | null {
+  const m: Command = frame(raw, 1024);
+  if (!m || !Object.hasOwn(fields, m.type)) return null;
   const keys = ["id", ...fields[m.type].split(" ")];
-  if (
-    Object.keys(m).length !== keys.length + 2 ||
-    raw.split(":").length !== keys.length + 3
-  )
-    return null;
+  if (Object.keys(m).length !== keys.length + 2) return null;
   for (const k of keys) {
     const val = m[k as keyof Command];
     if (

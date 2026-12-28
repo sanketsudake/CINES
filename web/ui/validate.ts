@@ -1,4 +1,5 @@
 import {
+  frame,
   type Seat,
   type State,
   turn,
@@ -9,6 +10,37 @@ import {
   active,
 } from "../shared/protocol";
 import type { Rules } from "../shared/rules";
+
+const replyFields = new Map(
+  Object.entries({
+    bound: "id room seat",
+    receipt: "id room game serial rev",
+    error: "id code",
+    presence: "room game status",
+    clock: "room game rev leftMs",
+    queued: "id elo games",
+    profile: "id elo games",
+    state:
+      "room game parent assignment serial phase white initialMs incrementMs ready votes rev moves offers whiteMs blackMs result reason",
+  }).map(([type, names]) => [type, names.split(" ")]),
+);
+export function reply(raw: unknown) {
+  const m = frame(raw, 65536);
+  const expected = m && replyFields.get(m.type);
+  if (
+    !expected ||
+    Object.keys(m).length !== expected.length + 2 ||
+    !expected.every((name: string) => Object.hasOwn(m, name)) ||
+    ("id" in m && !hex(m.id)) ||
+    ("code" in m &&
+      !["unavailable", "busy", "conflict", "illegal", "closed"].includes(
+        m.code,
+      )) ||
+    ("games" in m && (!count(m.games) || !Number.isSafeInteger(m.elo)))
+  )
+    throw Error("Invalid reply");
+  return m;
+}
 
 export type Intent = {
   type: string;

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { Rules } from "../shared/rules";
 import { command, id } from "../shared/protocol";
-import { valid } from "../ui/validate";
+import { reply, valid } from "../ui/validate";
 import { parseStudy } from "../shared/study";
 import { lobby, apply, expire } from "../worker/room";
 
@@ -84,6 +84,8 @@ test("the deadline takes precedence over a move and increment", () => {
   const move = command(input)!;
   expect(command(input.replace('"base":0', '"base":0,"base":0'))).toBeNull();
   expect(command(input.replace('"base":0', '"base":-1'))).toBeNull();
+  for (const token of ["0.0", "0e1", "-0"])
+    expect(command(input.replace('"base":0', '"base":' + token))).toBeNull();
   expect(apply(room, move, "creator", 61000, rules, true)).toBe(false);
   expect(expire(room, 61000, rules)).toBe(true);
   expect(room.state).toMatchObject({
@@ -93,6 +95,20 @@ test("the deadline takes precedence over a move and increment", () => {
     whiteMs: 0,
     moves: [],
   });
+});
+
+test("replies use exact fields, flat arrays and unsigned decimal counters", () => {
+  const room = lobby({ initialMs: 0, incrementMs: 0, white: "creator" }, 1);
+  const state = JSON.stringify(room.state);
+  expect(reply(state)).toEqual(room.state);
+  for (const invalid of [
+    state.replace('"rev":0', '"rev":0.0'),
+    state.replace('"ready":[]', '"ready":[[]]'),
+    state.replace('"rev":0', '"rev":1,"rev":0'),
+    state.replace('"rev":0', '"rev":0,"extra":0'),
+    state.replace('"rev":0,', ""),
+  ])
+    expect(() => reply(invalid)).toThrow();
 });
 
 test("position review preserves the full line and resets on load", () => {

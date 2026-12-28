@@ -69,7 +69,7 @@ build/roomd/src/net/cines-roomd --bind 192.0.2.4 --port 8443 \
   --database /var/lib/cines/rooms.sqlite
 ```
 
-Choose **Create on a private server** and enter the DNS name and port.
+Choose **Invite a friend online** and enter the DNS name and port.
 The other player must supply the same endpoint.
 The server operator can see connection addresses and game data.
 Anyone with access to the listener can request a room within its limits.

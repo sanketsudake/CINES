@@ -12,6 +12,7 @@ import {
   select,
   sheet,
 } from "./dialog";
+import { timePicker, formatTime, LocalTimer, type Control } from "./clock";
 import { historyDialog } from "./recent";
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
@@ -46,6 +47,33 @@ let unsaved = false;
 let reviewing: number | undefined;
 let hint = "";
 const undone: string[][] = [];
+const timer = new LocalTimer();
+const timed = () => !session && !!game.clock && game.result === "*";
+function expired() {
+  if (!timed() || !timer.tick(game.moves.length % 2 === 0)) return false;
+  timer.stop();
+  cancelAnalysis();
+  game.finish = "flag";
+  close();
+  store();
+  render();
+  return true;
+}
+function pauseClock() {
+  if (timed() && !expired()) store();
+  timer.stop();
+}
+function visibility() {
+  if (session || !timed()) {
+    scheduleClocks();
+    return;
+  }
+  if (document.hidden) {
+    pauseClock();
+    cancelAnalysis();
+    clearInterval(clockTimer);
+  } else render();
+}
 
 function cancelAnalysis() {
   search.cancel();
@@ -53,7 +81,8 @@ function cancelAnalysis() {
 }
 
 function review(ply?: number) {
-  if (session || !rules.showPosition(ply ?? game.moves.length)) return;
+  if (session || timed() || !rules.showPosition(ply ?? game.moves.length))
+    return;
   cancelAnalysis();
   const entering = reviewing === undefined;
   reviewing = ply;
@@ -64,7 +93,7 @@ function review(ply?: number) {
 }
 
 function takeBack(redo: boolean) {
-  if (session || reviewing !== undefined || game.finish) return;
+  if (session || game.clock || reviewing !== undefined || game.finish) return;
   if (redo) {
     const turn = undone.pop();
     if (!turn) return;
@@ -85,6 +114,7 @@ function takeBack(redo: boolean) {
 function suggest() {
   if (
     session ||
+    timed() ||
     reviewing !== undefined ||
     game.result !== "*" ||
     (game.opponent &&
@@ -138,6 +168,8 @@ function switchGame(next: LocalGame, discard = false) {
     );
     return;
   }
+  if (timed() && expired()) return;
+  if (timed()) store();
   if (!rules.load(next.moves)) {
     rules.load(game.moves);
     if (reviewing !== undefined) rules.showPosition(reviewing);
@@ -184,11 +216,12 @@ function tools() {
   if (reviewing !== undefined || game.result !== "*") return;
   const white = game.moves.length % 2 === 0;
   if (game.opponent && game.opponent.humanWhite !== white) return;
-  if (game.moves.length < maxMoves)
+  if (!timed() && game.moves.length < maxMoves)
     action(hint ? "Hide hint" : "Hint", suggest);
   const player = white ? "White" : "Black";
   const other = white ? "Black" : "White";
   const finish = (reason: "accepted" | "resign") => {
+    if (expired()) return;
     cancelAnalysis();
     game.finish = reason;
     store();
@@ -233,6 +266,7 @@ function leave() {
   render();
 }
 function start(setup: (s: Session) => void) {
+  pauseClock();
   close();
   alertUser("");
   cancelAnalysis();
@@ -243,28 +277,34 @@ function start(setup: (s: Session) => void) {
   setup(s);
   render();
 }
-function computer() {
+function computer(control?: Control) {
   dialog(
     "Play computer",
     game.moves.length
       ? "You can return to this game in More → Recent games. Save a PGN for a separate copy."
-      : "Play offline at your own pace. You can undo a turn.",
+      : "Play offline. Choose a side, level and time control.",
   );
   const side = chooseSide(
     options,
     game.opponent?.humanWhite === false ? "Black" : "White",
   );
   const level = chooseLevel(options, game.opponent?.level ?? 1);
+  const getTime = timePicker(options, control);
   action(
     "Start game",
     () => {
+      const clock = getTime();
+      if (clock === false) return;
       const choice = side();
       switchGame(
-        newGame({
-          humanWhite:
-            choice === "Random" ? Math.random() < 0.5 : choice === "White",
-          level: level.valueAsNumber,
-        }),
+        newGame(
+          {
+            humanWhite:
+              choice === "Random" ? Math.random() < 0.5 : choice === "White",
+            level: level.valueAsNumber,
+          },
+          clock,
+        ),
       );
     },
     "primary",
@@ -441,11 +481,17 @@ function localMove(uci: string) {
     reviewing !== undefined ||
     game.result !== "*" ||
     game.moves.length >= maxMoves ||
+    expired() ||
     !rules.load([...game.moves, uci])
   )
     return false;
   if (hint) cancelAnalysis();
   undone.length = 0;
+  if (game.clock) {
+    game.clock[game.moves.length % 2 ? "black" : "white"] +=
+      game.clock.increment;
+    timer.stop();
+  }
   game.moves.push(uci);
   feedback();
   store();
@@ -492,10 +538,14 @@ function move(choices: string[]) {
 let clockTimer = 0;
 function scheduleClocks() {
   clearInterval(clockTimer);
+  if (timed() && !document.hidden) timer.start(game.clock!);
+  else timer.stop();
   clocks();
   const s = session?.state;
-  if (s?.phase === "live" && s.initialMs && !document.hidden)
-    clockTimer = window.setInterval(clocks, 250);
+  if ((timed() || (s?.phase === "live" && s.initialMs)) && !document.hidden)
+    clockTimer = window.setInterval(() => {
+      if (!expired()) clocks();
+    }, 200);
 }
 function clocks() {
   for (const [key, white] of [
@@ -503,7 +553,13 @@ function clocks() {
     ["bottom", !flipped],
   ] as const) {
     const t = element(key).querySelector("time")!;
-    const label = session?.time(white) ?? "";
+    const left =
+      !session && game.clock
+        ? game.clock[white ? "white" : "black"]
+        : undefined;
+    const label =
+      session?.time(white) ?? (left === undefined ? "" : formatTime(left));
+    t.classList.toggle("low", left !== undefined && left <= 10000);
     if (t.textContent !== label) t.textContent = label;
   }
 }
@@ -533,6 +589,7 @@ function render() {
     details = "";
   const thinking =
     !net &&
+    !(timed() && document.hidden) &&
     reviewing === undefined &&
     opponent &&
     opponent.humanWhite !== white &&
@@ -659,12 +716,16 @@ function render() {
             (hint[4] ? " and promote to " + pieces[hint[4]] : "") +
             ".";
     if (ended) {
-      control("Rematch", () => switchGame(newGame(opponent)), "primary");
+      control(
+        "Rematch",
+        () => switchGame(newGame(opponent, game.clock)),
+        "primary",
+      );
       control("Invite a friend", create);
     } else if (!opponent || !local.length) {
       control(
         opponent ? "Change settings" : "Play computer",
-        computer,
+        () => computer(),
         "primary",
       );
       control("Invite a friend", create);
@@ -719,13 +780,15 @@ function render() {
           : "Pass and play";
   button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
   button("online").disabled = false;
-  button("review").hidden = !!net || !local.length || reviewing !== undefined;
+  button("review").hidden =
+    !!net || timed() || !local.length || reviewing !== undefined;
   element("replay").hidden = reviewing === undefined;
   button("first").disabled = button("prev").disabled = !ply;
   button("next").disabled = ply === local.length;
   button("new").hidden = !!net;
   button("undo").hidden = button("more").hidden = !!net;
   button("undo").disabled =
+    !!game.clock ||
     reviewing !== undefined ||
     !!game.finish ||
     local.length <= (opponent?.humanWhite === false ? 1 : 0);
@@ -780,7 +843,7 @@ function render() {
           local.length < maxMoves,
     hint === "pending" ? "" : hint,
   );
-  score(element("score"), rules.san, ply, net ? undefined : review);
+  score(element("score"), rules.san, ply, net || timed() ? undefined : review);
   scheduleClocks();
   if (thinking && opponent)
     search.request(local, opponent.level, localMove, render);
@@ -811,22 +874,29 @@ async function main() {
   button("online").onclick = () => (session ? leavePrompt() : join());
   button("more").onclick = tools;
   button("new").onclick = () => {
-    const reset = () => switchGame(newGame());
-    if (game.opponent || !game.moves.length) {
-      dialog("New game");
-      action("Play computer", computer, "primary");
-      action("Pass and play", reset);
-      action("Invite a friend", create);
-    } else
-      confirmAction(
-        "Start a new game?",
-        "You can return to this game in More → Recent games.",
-        "New game",
-        reset,
-      );
+    const replacing = !game.opponent && game.moves.length > 0;
+    dialog(
+      "New game",
+      replacing ? "You can return to this game in More → Recent games." : "",
+    );
+    const getTime = timePicker(options);
+    const withClock = (run: (clock?: Control) => void) => () => {
+      const control = getTime();
+      if (control !== false) run(control);
+    };
+    action(
+      replacing ? "New game" : "Pass and play",
+      withClock((clock) => switchGame(newGame(undefined, clock))),
+      "primary",
+    );
+    action("Play computer", withClock(computer));
+    action("Invite a friend", create);
   };
   bindReplay(
-    () => (session ? undefined : { ply: reviewing, length: game.moves.length }),
+    () =>
+      session || timed()
+        ? undefined
+        : { ply: reviewing, length: game.moves.length },
     review,
     takeBack,
   );
@@ -879,7 +949,13 @@ async function main() {
       return true;
     },
   );
-  document.addEventListener("visibilitychange", scheduleClocks);
+  document.addEventListener("visibilitychange", visibility);
+  window.addEventListener("pagehide", () => {
+    if (!document.hidden) pauseClock();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) visibility();
+  });
   render();
   openInvitation(incoming);
   incoming = undefined;

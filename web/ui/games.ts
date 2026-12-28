@@ -1,3 +1,4 @@
+import { freshClock, validClock, type Control, type Clock } from "./clock";
 import { count, hex, id, maxMoves } from "../shared/protocol";
 import { results, uci, type Result, type Rules } from "../shared/rules";
 import { levels, validOpponent, type Opponent } from "./opponent";
@@ -11,17 +12,19 @@ export interface LocalGame {
   updated: number;
   moves: string[];
   opponent?: Opponent;
-  finish?: "resign" | "accepted";
+  clock?: Clock;
+  finish?: "resign" | "accepted" | "flag";
   result: Result;
   opening: string;
 }
 
-export function newGame(opponent?: Opponent): LocalGame {
+export function newGame(opponent?: Opponent, control?: Control): LocalGame {
   return {
     key: id(),
     updated: 0,
     moves: [],
     opponent,
+    clock: freshClock(control),
     result: "*",
     opening: "",
   };
@@ -30,6 +33,7 @@ export function newGame(opponent?: Opponent): LocalGame {
 function outcome(game: LocalGame, rules: Rules): Result {
   const automatic = rules.result;
   if (automatic !== "*") return automatic;
+  if (game.finish === "flag") return rules.flag;
   if (game.finish === "accepted") return "1/2-1/2";
   if (game.finish === "resign") return game.moves.length % 2 ? "1-0" : "0-1";
   return "*";
@@ -43,7 +47,9 @@ function valid(game: LocalGame) {
     game.moves.length <= maxMoves &&
     game.moves.every((m) => typeof m === "string" && uci.test(m)) &&
     (!game.opponent || validOpponent(game.opponent)) &&
+    (!game.clock || validClock(game.clock)) &&
     (game.finish === undefined ||
+      (game.finish === "flag" && !!game.clock) ||
       game.finish === "resign" ||
       (game.finish === "accepted" && !game.opponent)) &&
     results.includes(game.result) &&
@@ -51,7 +57,8 @@ function valid(game: LocalGame) {
   );
 }
 
-const hasGame = (game: LocalGame) => !!(game.moves.length || game.finish);
+const hasGame = (game: LocalGame) =>
+  !!(game.moves.length || game.finish || game.clock);
 
 function past(): LocalGame[] {
   const games = JSON.parse(localStorage.getItem(archive) ?? "[]");

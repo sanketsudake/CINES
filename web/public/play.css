@@ -847,3 +847,63 @@ footer a {
     color: #ffe2b5;
   }
 }
+
+.time-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.time-picker legend {
+  padding: 0 0 8px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.time-picker > div,
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.time-picker button {
+  padding: 6px 2px;
+  font-variant-numeric: tabular-nums;
+}
+.time-picker button[aria-pressed="true"],
+button.choice[aria-pressed="true"] {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--green);
+  color: var(--green);
+}
+.time-picker .time-fields,
+.tool-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.time-fields,
+.time-picker p:not([hidden]) {
+  margin-top: 10px;
+}
+.time-picker p,
+.time-fields label {
+  font-size: 14px;
+}
+.time-fields label {
+  align-content: space-between;
+}
+.tool-grid button {
+  padding-inline: 6px;
+}
+.player.active time.low {
+  color: white;
+  background: #943123;
+}
+@media (max-width: 360px) {
+  .time-picker button {
+    font-size: 13px;
+  }
+  time {
+    font-size: 16px;
+    padding-inline: 6px;
+  }
+}

@@ -1,3 +1,4 @@
+import { formatTime } from "./clock";
 import {
   recent,
   statistics,
@@ -58,7 +59,13 @@ export function historyDialog(
         timeStyle: "short",
       });
     const opening = document.createElement("span");
-    opening.textContent = entry.opening + (entry.moves.length > 6 ? " …" : "");
+    const clock = entry.clock;
+    opening.textContent = [
+      clock ? formatTime(clock.white) + " / " + formatTime(clock.black) : "",
+      entry.opening + (entry.moves.length > 6 ? " …" : ""),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     row.append(title, result, info, opening);
     if (current) row.setAttribute("aria-current", "true");
   }

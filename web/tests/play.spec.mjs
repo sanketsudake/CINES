@@ -863,3 +863,45 @@ test("recent games keep the latest 50 entries and reject illegal saved moves", a
     ),
   ).toBe(49);
 });
+
+test("local clocks add the increment, survive reload and stop on timeout", async ({
+  page,
+}) => {
+  await load(page);
+  await click(page, "New game");
+  await click(page, "3 + 2");
+  await click(page, "Pass and play");
+  await expect(page.locator("#top time")).toHaveText("3:00");
+  await move(page, "e2e4");
+  await expect(page.locator("#undo")).toBeDisabled();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#score button")).toHaveCount(0);
+  const clock = () =>
+    page.evaluate(
+      () => JSON.parse(localStorage.getItem("cines.game.v1")).clock,
+    );
+  expect((await clock()).white).toBeGreaterThan(180000);
+  await click(page, "More");
+  await expect(page.getByText("Hint", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("#status")).toHaveText("Black to move");
+  await click(page, "Flip");
+  await expect(page.locator("#top time")).toHaveText(/3:0[12]/);
+  await click(page, "New game");
+  await click(page, "Custom");
+  await page.getByLabel("Start (seconds)").fill("1");
+  await press(
+    page
+      .locator("dialog")
+      .getByRole("button", { name: "New game", exact: true }),
+  );
+  await expect(page.locator("#details")).toHaveText("Time expired");
+  await expect(page.locator("#status")).toHaveText("Black wins");
+  await expect(page.locator("#bottom time")).toHaveText("0:00");
+  await page.reload();
+  await expect(page.locator("#status")).toHaveText("Black wins");
+  await click(page, "Rematch");
+  await expect(page.locator("#details")).toHaveText("Time expired");
+  await openRecent(page);
+  await expect(page.locator(".recent button")).toHaveCount(3);
+});

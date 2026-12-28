@@ -8,8 +8,8 @@ import {
   count,
   maxMoves,
   active,
-} from "../shared/protocol";
-import type { Rules } from "../shared/rules";
+} from "./protocol";
+import type { Rules } from "./rules";
 
 const replyFields = new Map(
   Object.entries({
@@ -61,6 +61,28 @@ export function valid(
   pending: Intent | undefined,
   engine: Rules,
 ) {
+  return validate(s, prev, seat, approved, voted, pending, engine);
+}
+
+// Recovery has no client intent. Replay the full board and check the same
+// result, clock, phase and revision constraints as a newly received state.
+export function validRecord(s: State, engine: Rules) {
+  return (
+    s.v === 1 &&
+    s.type === "state" &&
+    validate(s, undefined, undefined, true, true, undefined, engine)
+  );
+}
+
+function validate(
+  s: State,
+  prev: State | undefined,
+  seat: Seat | undefined,
+  approved: boolean,
+  voted: boolean,
+  pending: Intent | undefined,
+  engine: Rules,
+) {
   if (
     !hex(s.room) ||
     !hex(s.game) ||
@@ -94,14 +116,14 @@ export function valid(
   if (
     (s.phase !== "waiting" && s.ready.length) ||
     (s.phase !== "final" && s.votes.length) ||
-    (s.ready.includes(seat) && !approved) ||
-    (s.votes.includes(seat) && !voted)
+    (seat && s.ready.includes(seat) && !approved) ||
+    (seat && s.votes.includes(seat) && !voted)
   )
     return false;
   const waiting = s.phase === "waiting" || s.phase === "closed";
   if (
     (!s.assignment && (!waiting || s.ready.length)) ||
-    (!waiting && (!approved || s.game !== prev?.game))
+    (!waiting && seat && (!approved || s.game !== prev?.game))
   )
     return false;
   if (prev) {

@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { Rules } from "../shared/rules";
 import { command, id } from "../shared/protocol";
-import { reply, valid } from "../ui/validate";
+import { reply, valid } from "../shared/validate";
 import { parseStudy } from "../shared/study";
-import { lobby, apply, checkedMove, expire } from "../worker/room";
+import { lobby, apply, checkedMove, expire, recover } from "../worker/room";
 
 const moduleBytes = readFileSync("dist/rules.wasm");
 const engine = () => new Rules(new WebAssembly.Module(moduleBytes));
@@ -136,6 +136,36 @@ test("the operation limit reserves a forced stop without a winner", () => {
     result: "*",
     moves: ["e2e4"],
   });
+});
+
+test("restoring sockets preserves play and a lost binding stops a recovered clock", () => {
+  const room = lobby({ initialMs: 60000, incrementMs: 0, white: "creator" }, 1);
+  room.attached = ["creator", "guest"];
+  const s = room.state;
+  s.assignment = id();
+  const rules = engine();
+  expect(recover(structuredClone(room), 20, rules, [], 0)).toBe("interrupted");
+  Object.assign(s, {
+    phase: "live",
+    moves: ["e2e4"],
+    rev: 1,
+    serial: 4,
+    whiteMs: 59000,
+  });
+  expect(recover(room, 21, rules, room.attached, 1)).toBe("ok");
+  expect(recover(room, 21, rules, room.attached, 0)).toBe("invalid");
+  const broken = structuredClone(room);
+  broken.state.moves[0] = "e2e5";
+  expect(recover(broken, 21, rules, [], 1)).toBe("invalid");
+  expect(recover(room, 22, rules, ["creator"], 1)).toBe("interrupted");
+  expect(s).toMatchObject({
+    phase: "final",
+    reason: "aborted",
+    rev: 2,
+    result: "*",
+  });
+  expect(recover(room, 23, rules, [], 1)).toBe("ok");
+  expect(s.rev).toBe(2);
 });
 
 test("replies use exact fields, flat arrays and unsigned decimal counters", () => {

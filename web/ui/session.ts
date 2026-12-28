@@ -12,7 +12,7 @@ import {
   type State,
 } from "../shared/protocol";
 import type { Rules } from "../shared/rules";
-import { reply, valid, type Intent } from "./validate";
+import { reply, valid, type Intent } from "../shared/validate";
 import { formatTime } from "./clock";
 import { invitation, site } from "./invitations";
 

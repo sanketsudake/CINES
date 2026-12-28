@@ -20,6 +20,7 @@ import {
   interrupt,
   limitReached,
   lobby,
+  recover,
   type Room,
 } from "./room";
 import { rating, finish } from "./ratings";
@@ -100,6 +101,7 @@ export default {
 export class Club extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private engine = new Rules(wasm);
+  private checked = new Set<string>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql.exec(`
@@ -117,12 +119,56 @@ export class Club extends DurableObject<Env> {
   private sockets() {
     return this.ctx.getWebSockets().filter((ws) => ws.readyState === 1);
   }
-  private read(key: string): Room | undefined {
+  private read(key: string, closing?: Seat): Room | undefined {
     const row = this.sql
       .exec<{ data: string }>("SELECT data FROM rooms WHERE room=?", key)
       .toArray()[0];
     if (!row) return;
-    const r: Room = JSON.parse(row.data);
+    let r: Room;
+    try {
+      r = JSON.parse(row.data);
+      if (r.state.room !== key) return;
+      if (!this.checked.has(key)) {
+        const { game, moves, reason } = r.state;
+        const receipts = moves.length
+          ? this.sql
+              .exec<{ n: number }>(
+                `SELECT COUNT(DISTINCT json_extract(response,'$.rev')) AS n FROM decisions
+           WHERE room=? AND json_extract(response,'$.game')=?
+           AND json_extract(response,'$.rev') BETWEEN 1 AND ?`,
+                key,
+                game,
+                moves.length + Number(reason === "aborted"),
+              )
+              .one().n
+          : 0;
+        const restored = this.ctx
+          .getWebSockets()
+          .map(peer)
+          .filter((p) => p.room === key && p.seat)
+          .map((p) => p.seat!);
+        if (closing) restored.push(closing);
+        const recovery = recover(
+          r,
+          Date.now(),
+          this.engine,
+          restored,
+          receipts,
+        );
+        if (recovery === "invalid") return;
+        if (recovery === "interrupted") {
+          this.ctx.storage.transactionSync(() => this.save(r));
+          this.publish(r);
+        }
+        this.checked.add(key);
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError || error instanceof TypeError))
+        throw error;
+      // A broken record is unavailable until its scheduled cleanup. Never
+      // infer a winner from partial history or emit the stored credentials.
+      return;
+    }
     if (!r.scoped) {
       for (const role of ["creator", "guest", "invite"] as const)
         if (r[role]) r[role] = scoped(r, role, r[role]);
@@ -192,18 +238,20 @@ export class Club extends DurableObject<Env> {
       if (p.until && p.until <= now) ws.close(1008, "Session expired");
     }
     const due = this.sql
-      .exec<{ data: string }>(
-        "SELECT data FROM rooms WHERE due<=? ORDER BY due LIMIT 8",
+      .exec<{ room: string }>(
+        "SELECT room FROM rooms WHERE due<=? ORDER BY due LIMIT 8",
         now,
       )
       .toArray();
     for (const row of due) {
-      const r: Room = JSON.parse(row.data);
-      if (expire(r, now, this.engine)) {
+      const key = row.room;
+      const r = this.read(key);
+      if (r && deadline(r) > now) continue;
+      if (r && expire(r, now, this.engine)) {
         this.ctx.storage.transactionSync(() => this.save(r));
         this.publish(r);
       } else {
-        const key = r.state.room;
+        this.checked.delete(key);
         this.ctx.storage.transactionSync(() => {
           this.sql.exec("DELETE FROM decisions WHERE room=?", key);
           this.sql.exec("DELETE FROM matches WHERE room=?", key);
@@ -240,6 +288,7 @@ export class Club extends DurableObject<Env> {
   private bind(ws: WebSocket, r: Room, seat: Seat, requestId: string) {
     const p = peer(ws);
     const { room } = r.state;
+    this.checked.add(room);
     for (const old of this.peers(room))
       if (old !== ws && peer(old).seat === seat) {
         old.serializeAttachment({
@@ -289,6 +338,7 @@ export class Club extends DurableObject<Env> {
     for (const role of ["creator", "guest", "invite"] as const)
       if (proves(scoped(r, role, key), r[role])) return false;
     r[seat] = scoped(r, seat, key);
+    r.attached = [...new Set([...(r.attached ?? []), seat])];
     if (!create) s.serial++;
     this.ctx.storage.transactionSync(() => this.save(r));
     this.bind(ws, r, seat, c.id);
@@ -346,6 +396,7 @@ export class Club extends DurableObject<Env> {
     r.state.assignment = id();
     r.creator = scoped(r, "creator", ticket.key);
     r.guest = scoped(r, "guest", key);
+    r.attached = ["creator", "guest"];
     r.players = { creator: ticket.player, guest: player };
     this.ctx.storage.transactionSync(() => {
       for (const name of [ticket.player, player])
@@ -497,15 +548,17 @@ export class Club extends DurableObject<Env> {
     const remaining = this.peers(p.room).filter((w) => w !== ws);
     // The old socket can finish closing after the seat was resumed.
     if (remaining.some((w) => peer(w).seat === p.seat)) return;
-    const r = this.read(p.room);
+    const r = this.read(p.room, p.seat);
     if (!r) return;
+    r.attached = r.attached?.filter((seat) => seat !== p.seat);
     if (r.state.ready.includes(p.seat)) {
       r.state.ready = [];
       r.state.serial++;
       this.save(r);
       this.publish(r, remaining);
-    } else if (p.presence && code === leaveCode && r.state.phase === "live") {
-      r.left = p.seat;
+    } else {
+      if (p.presence && code === leaveCode && r.state.phase === "live")
+        r.left = p.seat;
       this.save(r);
     }
     this.presence(r, remaining);

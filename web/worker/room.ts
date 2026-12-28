@@ -9,6 +9,7 @@ import {
   type State,
 } from "../shared/protocol";
 import type { Rules, Result } from "../shared/rules";
+import { validRecord } from "../shared/validate";
 
 export interface Room {
   state: State;
@@ -17,6 +18,7 @@ export interface Room {
   matches: number;
   firstSerial?: number;
   scoped?: boolean;
+  attached?: Seat[];
   invite?: string;
   creator?: string;
   guest?: string;
@@ -92,8 +94,33 @@ export function interrupt(r: Room, now: number) {
     s.rev++;
   } else return false;
   s.serial++;
-  r.since = now;
+  r.since = Math.max(r.created, now);
   return true;
+}
+
+// Hibernation restores the sockets. An unexplained loss of a bound seat
+// during recovery leaves the authority unable to vouch for the live clock.
+export function recover(
+  r: Room,
+  now: number,
+  engine: Rules,
+  restored: Seat[],
+  committedPlies: number,
+) {
+  if (
+    !Number.isSafeInteger(r.since) ||
+    !Number.isSafeInteger(r.created) ||
+    r.created > r.since ||
+    committedPlies !== r.state.moves.length ||
+    !validRecord(r.state, engine)
+  )
+    return "invalid";
+  const lost = r.attached?.some((seat) => !restored.includes(seat));
+  if ((lost || now < r.since) && interrupt(r, now)) {
+    r.attached = restored;
+    return "interrupted";
+  }
+  return "ok";
 }
 
 export function checkedMove(r: Room, c: Command, seat: Seat, engine: Rules) {

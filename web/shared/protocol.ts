@@ -2,6 +2,7 @@ import { uci, type Result } from "./rules";
 // Only clients that negotiate this protocol receive presence frames.
 // Game messages and the native v1 protocol stay unchanged.
 export const presenceProtocol = "cines.presence.v1";
+export const resumeProtocol = "cines.resume.v1";
 export const leaveCode = 4001;
 export type Presence = "online" | "offline" | "left";
 export const seatNames = ["creator", "guest"] as const;
@@ -79,6 +80,7 @@ export type Command = {
   incrementMs: number;
   assignment: string;
   base: number;
+  proof?: string;
   uci: string;
   offer: boolean;
 };
@@ -107,12 +109,23 @@ export function frame(raw: unknown, max: number) {
     return null;
   }
 }
-export function command(raw: string): Command | null {
-  const m: Command = frame(raw, 1024);
+export function command(raw: string, allowProof = false): Command | null {
+  const m: Command = frame(raw, allowProof ? 3200 : 1024);
   if (!m || !Object.hasOwn(fields, m.type)) return null;
   const keys = ["id", ...fields[m.type].split(" ")];
+  if (Object.hasOwn(m, "proof")) {
+    if (
+      !allowProof ||
+      m.type !== "create" ||
+      typeof m.proof !== "string" ||
+      !/^[A-Za-z0-9._=-]{1,2048}$/.test(m.proof)
+    )
+      return null;
+    keys.push("proof");
+  } else if (raw.length > 1024) return null;
   if (Object.keys(m).length !== keys.length + 2) return null;
   for (const k of keys) {
+    if (k === "proof") continue;
     const val = m[k as keyof Command];
     if (
       k === "white"

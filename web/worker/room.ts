@@ -17,6 +17,8 @@ export interface Room {
   since: number;
   matches: number;
   firstSerial?: number;
+  credit?: { day: number; left: number };
+  abandoned?: number;
   scoped?: boolean;
   attached?: Seat[];
   invite?: string;
@@ -72,7 +74,13 @@ export function deadline(r: Room) {
       : s.phase === "closed"
         ? 0
         : 600000;
-  return Math.min(r.created + 7 * day, r.since + duration);
+  return Math.min(
+    r.created + 7 * day,
+    r.since + duration,
+    s.phase === "waiting" && !s.assignment
+      ? (r.abandoned ?? Infinity)
+      : Infinity,
+  );
 }
 function end(s: State, reason: State["reason"], result: Result = "*") {
   s.phase = "final";

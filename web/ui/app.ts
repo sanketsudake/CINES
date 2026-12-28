@@ -727,7 +727,7 @@ function render() {
         if (!s.assignment) {
           title = "Waiting for a friend";
           details =
-            "Send a private link. It works once and expires in 10 minutes. Messages, clipboard history and browser sync can keep copies.";
+            "Send a private link. It works once for up to 10 minutes. Stay here until your friend joins. Messages, clipboard history and browser sync can keep copies.";
           if (canShare)
             control("Share link", () => void sendLink(true), "primary");
           control(
@@ -873,7 +873,7 @@ function render() {
             : rules.check && (rules.result === "1-0" || rules.result === "0-1")
               ? "Checkmate"
               : "";
-    details = [reason, details].filter(Boolean).join(" · ");
+    details = [reason, net?.message, details].filter(Boolean).join(" · ");
   }
   if (status.textContent !== title) status.textContent = title;
   const away = net && !net.ended && s && !ended && net.opponent !== "online";

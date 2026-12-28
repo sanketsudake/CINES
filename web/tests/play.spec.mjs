@@ -1352,3 +1352,84 @@ test("an unavailable Stockfish engine falls back to the built-in worker", async 
     "Using the built-in engine",
   );
 });
+
+test("verification loads only on a creation challenge and leaves local play available", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.requests = [];
+    window.WebSocket = class {
+      static OPEN = 1;
+      constructor(url, protocol) {
+        this.url = url;
+        this.protocol = protocol;
+        this.readyState = 1;
+        setTimeout(() => this.onopen());
+      }
+      send(raw) {
+        const request = JSON.parse(raw);
+        window.requests.push(request);
+        const frame = request.proof
+          ? { type: "error", code: "busy" }
+          : { type: "challenge", sitekey: "test" };
+        setTimeout(() =>
+          this.onmessage({
+            data: JSON.stringify({ v: 1, id: request.id, ...frame }),
+          }),
+        );
+      }
+      close() {
+        this.readyState = 3;
+      }
+    };
+  });
+  // WebKit can serve a real script before request interception. Provide
+  // the API before navigation so the test never contacts the provider.
+  await page.addInitScript(() => {
+    window.rendered = 0;
+    window.turnstile = {
+      render(node, config) {
+        window.rendered++;
+        const button = document.createElement("button");
+        button.textContent = "Complete check";
+        button.onclick = () => config.callback(config.cData);
+        node.append(button);
+        return "widget";
+      },
+      remove() {},
+    };
+  });
+  await load(page, 320, 640);
+  await move(page, "e2e4");
+  await click(page, "Invite a friend");
+  expect(await page.evaluate(() => window.rendered)).toBe(0);
+  await click(page, "Create room");
+  const modal = page.getByRole("dialog", { name: "Verify to create a room" });
+  await expect(modal).toBeVisible();
+  await expect(modal.getByText("Complete check")).toBeVisible();
+  expect(await modal.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
+    true,
+  );
+  await click(page, "Complete check");
+  await expect(page.locator("#status")).toContainText("Private rooms are busy");
+  expect(await page.evaluate(() => window.rendered)).toBe(1);
+  expect(
+    await page.evaluate(() => {
+      const [first, retry] = window.requests;
+      return (
+        window.requests.length === 2 &&
+        first.id === retry.id &&
+        first.invite === retry.invite &&
+        retry.proof === first.id
+      );
+    }),
+  ).toBe(true);
+  await click(page, "Local board");
+  await expect(page.locator("#score")).toContainText("e4");
+  await click(page, "Invite a friend");
+  await click(page, "Create room");
+  await expect(modal).toBeVisible();
+  await press(modal.getByRole("button", { name: "Cancel" }));
+  await expect(page.locator("#status")).toHaveText("Room creation cancelled.");
+  expect(await page.evaluate(() => window.requests.length)).toBe(3);
+});

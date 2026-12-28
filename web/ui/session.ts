@@ -1,6 +1,7 @@
 import {
   active,
   presenceProtocol,
+  resumeProtocol,
   leaveCode,
   type Presence,
   hex,
@@ -15,6 +16,7 @@ import type { Rules } from "../shared/rules";
 import { reply, valid, type Intent } from "../shared/validate";
 import { formatTime } from "./clock";
 import { invitation, site } from "./invitations";
+import { verify } from "./verification";
 
 const url = site.replace(/^http/, "ws") + "/cines/web/v1";
 export class Session {
@@ -137,16 +139,20 @@ export class Session {
   private resume() {
     this.connect({ type: "resume", room: this.room, secret: this.secret });
   }
-  private connect(login: { type: string; [key: string]: unknown }) {
-    const ws = (this.socket = new WebSocket(url, presenceProtocol));
-    const token = id(),
-      proposed = id(32);
+  private connect(
+    login: { type: string; [key: string]: unknown },
+    token = id(),
+  ) {
+    const protocol =
+      login.type === "resume" ? resumeProtocol : presenceProtocol;
+    const ws = (this.socket = new WebSocket(url, protocol));
+    const proposed = id(32);
     let bound = false,
       sent = false;
     this.watchdog();
     ws.onopen = () => {
       if (this.socket !== ws) return;
-      if (ws.protocol !== presenceProtocol || ws.url !== url) {
+      if (ws.protocol !== protocol || ws.url !== url) {
         this.fail("Unexpected server.");
         return;
       }
@@ -161,6 +167,26 @@ export class Session {
         const m = reply(e.data);
         if (!bound) {
           if (m.id !== token) throw Error();
+          if (
+            m.type === "challenge" &&
+            login.type === "create" &&
+            !login.proof &&
+            location.origin === site
+          ) {
+            clearTimeout(this.timer);
+            this.socket = undefined;
+            ws.close();
+            this.message = "Waiting for verification";
+            this.update();
+            void verify(m.sitekey, token).then((proof) => {
+              if (this.stopped) return;
+              if (!proof) return this.fail("Room creation cancelled.");
+              this.message = "Creating room…";
+              this.update();
+              this.connect({ ...login, proof }, token);
+            });
+            return;
+          }
           if (m.type === "queued" && login.type === "queue") {
             this.message = "Finding a player…";
             this.watchdog(65000);
@@ -176,9 +202,11 @@ export class Session {
               return;
             }
             this.fail(
-              login.type === "claim"
-                ? "This invitation expired or was used. Ask for a new link."
-                : "Room or player key unavailable.",
+              m.code === "busy"
+                ? "Private rooms are busy. Try later or play locally."
+                : login.type === "claim"
+                  ? "This invitation expired or was used. Ask for a new link."
+                  : "Room or player key unavailable.",
             );
             return;
           }
@@ -212,7 +240,11 @@ export class Session {
           if (this.pending?.type === "rematch") this.voted = false;
           this.pending = undefined;
           this.ack = 0;
-          this.message = "Action declined. Check the board.";
+          if (!this.syncId) clearTimeout(this.timer);
+          this.message =
+            m.code === "busy"
+              ? "Rematches are busy. Try again later."
+              : "Action declined. Check the board.";
           this.update();
           return;
         }

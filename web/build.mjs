@@ -13,6 +13,13 @@ import { createHash } from "node:crypto";
 rmSync("dist", { recursive: true, force: true });
 await import("./compile.mjs");
 cpSync("public", "dist", { recursive: true });
+cpSync("../assets/openings.tsv", "dist/openings.tsv");
+writeFileSync(
+  "dist/puzzles.tsv",
+  ["mates", "tactics"]
+    .map((name) => readFileSync("../assets/" + name + ".tsv", "utf8").trimEnd())
+    .join("\n") + "\n",
+);
 cpSync("../assets/pieces", "dist/pieces", { recursive: true });
 for (const size of [180, 192, 512])
   await sharp("../packaging/cines-icon.svg", { density: 300 })
@@ -54,7 +61,7 @@ const worker = readFileSync("offline.js", "utf8");
 const html = readFileSync("dist/index.html", "utf8");
 const revision = hash.update(worker).update(html).digest("hex").slice(0, 16);
 const versioned = (path) =>
-  /\.(js|css|wasm)$/.test(path) ? path + "?v=" + revision : path;
+  /\.(js|css|wasm|tsv)$/.test(path) ? path + "?v=" + revision : path;
 writeFileSync("dist/index.html", html.replace(/\/play\.(js|css)/g, versioned));
 writeFileSync(
   "dist/sw.js",

@@ -104,3 +104,27 @@ test("position review preserves the full line and resets on load", () => {
   expect(rules.load([...moves, "b1c3"])).toBe(true);
   expect(rules.san.at(-1)).toBe("Nc3");
 });
+
+test("every desktop exercise and opening replays in the packaged web engine", () => {
+  const rules = engine();
+  for (const [name, count] of [
+    ["puzzles", 1200],
+    ["openings", 3865],
+  ] as const) {
+    const rows = readFileSync("dist/" + name + ".tsv", "utf8")
+      .trim()
+      .split("\n");
+    expect(rows).toHaveLength(count);
+    for (const row of rows) {
+      const fields = row.split("\t");
+      if (
+        !rules.load([], fields[3]) ||
+        !fields
+          .at(-1)!
+          .split(" ")
+          .every((san) => rules.playSan(san))
+      )
+        throw Error("Invalid " + name + " row " + row);
+    }
+  }
+});

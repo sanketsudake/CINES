@@ -952,13 +952,11 @@ test("PGN file and pasted studies keep variations and reject illegal lines", asy
   await expect(page.locator("#score")).toContainText("d4");
   const pgn =
     '[Event "Example"]\n\n1. e4! {Centre} e5 (1... c5 2. Nf3 (2. Nc3)) 2. Nf3 $1 *';
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "study.pgn",
-      mimeType: "application/x-chess-pgn",
-      buffer: Buffer.from(pgn),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "study.pgn",
+    mimeType: "application/x-chess-pgn",
+    buffer: Buffer.from(pgn),
+  });
   await expect(field).toHaveValue(pgn);
   await click(page, "Open game");
   await expect(page.locator("#options .recent button")).toHaveCount(3);
@@ -977,4 +975,51 @@ test("PGN file and pasted studies keep variations and reject illegal lines", asy
   await move(page, "b8c6");
   await openRecent(page);
   await expect(page.locator(".recent button")).toHaveCount(3);
+});
+
+test("offline practice, progress and opening previews keep the game intact", async ({
+  page,
+  context,
+}, info) => {
+  await load(page);
+  await move(page, "d2d4");
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await context.setOffline(true);
+  await click(page, "More");
+  await click(page, "Study");
+  await click(page, "Puzzles");
+  await expect(page.locator("#options")).toContainText("0 of 1200 solved");
+  await click(page, "Start puzzle");
+  await click(page, "Hint");
+  await expect(page.locator(".diagram .hint")).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath("puzzle.png") });
+  const puzzle = page.locator(".diagram");
+  const play = async (s) =>
+    press(puzzle.getByRole("button", { name: new RegExp("^" + s + ",") }));
+  await play("a7");
+  await play("a6");
+  await expect(page.locator("#options")).toContainText("Try a different");
+  await play("d8");
+  await play("h4");
+  await expect(page.locator("#options")).toContainText("Solved! 1 of 1200");
+  await click(page, "Puzzle list");
+  await expect(page.locator("#options")).toContainText("Streak 1");
+  await click(page, "Close");
+  await page.reload();
+  await expect(page.locator("#score")).toContainText("d4");
+  await click(page, "More");
+  await click(page, "Study");
+  await click(page, "Openings");
+  await expect(page.locator("#options")).toContainText("3865 lines");
+  await click(page, "Continue my moves");
+  await page.getByLabel("Name, ECO code or moves").fill("Queen's Gambit");
+  await press(page.locator(".recent button").first());
+  await click(page, "Previous move");
+  await click(page, "Next move");
+  await click(page, "Play this position");
+  await expect(page.locator("#score")).toContainText("d4");
+  await openRecent(page);
+  await expect(page.locator(".recent button")).toHaveCount(2);
 });

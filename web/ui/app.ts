@@ -13,6 +13,7 @@ import {
   sheet,
 } from "./dialog";
 import { timePicker, formatTime, LocalTimer, type Control } from "./clock";
+import { openings, puzzles } from "./practice";
 import { historyDialog } from "./recent";
 import { rulesUrl } from "./assets";
 import { chooseSide, chooseLevel } from "./setup";
@@ -211,6 +212,18 @@ function studyTools() {
   if (session || timed()) return;
   dialog("Study and practice");
   const group = grid();
+  action("Puzzles", () => puzzles(new Rules(module)), "primary", group);
+  action(
+    "Openings",
+    () =>
+      openings(
+        new Rules(module),
+        game.fen ? "" : rules.san.slice(0, reviewing).join(" "),
+        switchGame,
+      ),
+    "",
+    group,
+  );
   action("Open PGN", () => editor(switchGame), "", group);
   action(
     "Set up position",

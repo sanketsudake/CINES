@@ -589,6 +589,32 @@ async function openRecent(page) {
   await click(page, "Recent games");
 }
 
+test("board controls wait for the chess rules before accepting input", async ({
+  page,
+}) => {
+  let resume;
+  const ready = new Promise((resolve) => {
+    resume = resolve;
+  });
+  await page.route("**/rules.wasm*", async (route) => {
+    await ready;
+    await route.continue();
+  });
+  await page.goto("/");
+  const controls = ["more", "new", "flip", "online", "help"];
+  try {
+    await expect(page.locator("#status")).toHaveText("Loading board…");
+    for (const id of controls)
+      await expect(page.locator("#" + id)).toBeDisabled();
+  } finally {
+    resume();
+  }
+  await openRecent(page);
+  await expect(page.locator("#title")).toHaveText("Recent games");
+  await click(page, "Close");
+  for (const id of controls) await expect(page.locator("#" + id)).toBeEnabled();
+});
+
 test("local results, rematch and earlier games survive a reload", async ({
   page,
 }, info) => {

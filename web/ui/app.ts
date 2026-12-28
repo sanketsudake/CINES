@@ -892,7 +892,6 @@ function render() {
             levels[opponent.level]
           : "Pass and play";
   button("online").lastChild!.textContent = net ? " Leave room" : " Join game";
-  button("online").disabled = false;
   button("study").hidden =
     !!net || timed() || (!!local.length && reviewing === undefined);
   button("review").hidden =
@@ -1118,6 +1117,8 @@ async function main() {
     if (event.persisted) visibility();
   });
   render();
+  for (const id of ["online", "flip", "new", "more", "help"])
+    button(id).disabled = false;
   openInvitation(incoming);
   incoming = undefined;
 }

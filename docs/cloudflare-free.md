@@ -64,6 +64,8 @@ The five-second deadline for a new socket still applies during server verificati
 
 ## Watch usage
 
+See [CINES web analytics](analytics.md) for hostname traffic, weekly private games and reporting limits.
+
 Run `npm run usage` in `web/` after signing in with Wrangler.
 For multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to select the account.
 The command reads aggregate analytics for the current UTC day.

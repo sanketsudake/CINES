@@ -1,49 +1,14 @@
-import { execFileSync } from "node:child_process";
-
-// The dashboard measures the whole account. Never print authentication
-// output or include IDs, addresses, game data or URLs in the report.
-function wrangler(...args) {
-  return JSON.parse(
-    execFileSync("wrangler", [...args, "--json"], {
-      stdio: ["ignore", "pipe", "ignore"],
-      encoding: "utf8",
-      env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-    }),
-  );
-}
+import { accountId, analyticsClient } from "./cloudflare.mjs";
 
 async function report() {
-  const accounts = wrangler("whoami").accounts;
-  const account =
-    process.env.CLOUDFLARE_ACCOUNT_ID ??
-    (accounts.length === 1 ? accounts[0].id : undefined);
-  if (
-    !account ||
-    !/^[a-f0-9]{32}$/.test(account) ||
-    !accounts.some((a) => a.id === account)
-  )
-    throw Error();
-  const auth = wrangler("auth", "token").token;
-  if (!auth) throw Error();
+  const account = accountId();
   const date = new Date().toISOString().slice(0, 10);
   const since = date + "T00:00:00Z";
   const query = `{viewer{accounts(filter:{accountTag:"${account}"}) {
     workersInvocationsAdaptive(limit:1,filter:{datetime_geq:"${since}"}){sum{requests errors}}
     durableObjectsPeriodicGroups(limit:1,filter:{datetime_geq:"${since}"}){sum{rowsRead rowsWritten exceededCpuErrors exceededMemoryErrors fatalInternalErrors}}
   }}}`;
-  const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(15000),
-    headers: {
-      Authorization: "Bearer " + auth,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ query }),
-  });
-  const result = await response.json();
-  if (!response.ok || result.errors?.length) throw Error();
-  const [data] = result.data.viewer.accounts;
+  const [data] = (await analyticsClient().query(query)).accounts;
   function sums(groups) {
     if (!Array.isArray(groups)) throw Error();
     return groups.length ? groups[0].sum : null;

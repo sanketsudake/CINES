@@ -125,9 +125,33 @@
         </div>
       </aside>
     </main>
+    <section id="privacy" aria-labelledby="privacyTitle" hidden>
+      <div>
+        <h3 id="privacyTitle">Help improve CINES</h3>
+        <p>
+          Allow Google Analytics to measure visits, game results and speed?
+          Analytics cookies last up to 90 days after a visit. You can change
+          this choice below. Moves and private links stay out of analytics.
+          <a
+            href="https://policies.google.com/technologies/partner-sites"
+            target="_blank"
+            rel="noreferrer"
+            >How Google uses data</a
+          >
+        </p>
+      </div>
+      <div class="row">
+        <button id="declineAnalytics">Decline</button>
+        <button id="allowAnalytics">Allow</button>
+      </div>
+    </section>
     <footer>
       <button id="help" disabled>How to play</button
-      ><span id="notice" role="status"></span><a href="/NOTICE.txt">Credits</a>
+      ><span id="notice" role="status"></span>
+      <button id="analyticsSettings" hidden aria-controls="privacy">
+        Analytics off
+      </button>
+      <a href="/NOTICE.txt">Credits</a>
     </footer>
     <template id="pieceChoices">
       <fieldset class="side-picker">

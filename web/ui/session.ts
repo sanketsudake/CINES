@@ -17,6 +17,7 @@ import { reply, valid, type Intent } from "../shared/validate";
 import { formatTime } from "./clock";
 import { invitation, site } from "./invitations";
 import { verify } from "./verification";
+import { participation, track } from "./analytics";
 
 const url = site.replace(/^http/, "ws") + "/cines/web/v1";
 export class Session {
@@ -103,6 +104,13 @@ export class Session {
     this.timer = window.setTimeout(() => this.socket?.close(), ms);
   }
   stop(leaving = false) {
+    if (
+      leaving &&
+      !this.stopped &&
+      !this.ranked &&
+      this.state?.phase === "live"
+    )
+      track("private_left", { game_mode: "private" });
     this.stopped = true;
     this.synced = false;
     clearTimeout(this.timer);
@@ -201,6 +209,8 @@ export class Session {
               this.resume();
               return;
             }
+            if (login.type === "claim")
+              track("invite_failed", { game_mode: "private" });
             this.fail(
               m.code === "busy"
                 ? "Private rooms are busy. Try later or play locally."
@@ -343,6 +353,11 @@ export class Session {
           this.left = m[active(m)];
           this.measured = performance.now();
         }
+        if (!this.ranked) {
+          if (!this.synced && prev?.phase === "live")
+            track("private_resumed", { game_mode: "private" });
+          participation(m, prev);
+        }
         this.state = m;
         this.message = "";
         this.attempt = 0;
@@ -364,6 +379,8 @@ export class Session {
     };
     ws.onclose = () => {
       if (this.socket !== ws || this.stopped) return;
+      if (!this.ranked && this.synced && this.state?.phase === "live")
+        track("private_disconnected", { game_mode: "private" });
       clearTimeout(this.timer);
       this.syncId = "";
       this.recovering = false;

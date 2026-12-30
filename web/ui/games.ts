@@ -23,6 +23,7 @@ export interface LocalGame {
   finish?: "resign" | "accepted" | "flag";
   result: Result;
   opening: string;
+  measured?: { start: number; finished?: boolean };
 }
 
 export function newGame(opponent?: Opponent, control?: Control): LocalGame {
@@ -43,7 +44,7 @@ export function whiteTurn(game: LocalGame, ply = game.moves.length) {
 export function recordPgn(game: LocalGame, rules: Rules) {
   return game.study ?? rules.pgn(game.result);
 }
-function outcome(game: LocalGame, rules: Rules): Result {
+export function outcome(game: LocalGame, rules: Rules): Result {
   if (game.study) return game.result;
   const automatic = rules.result;
   if (automatic !== "*") return automatic;
@@ -129,7 +130,6 @@ export function recent(game: LocalGame) {
 }
 
 export function save(game: LocalGame, rules: Rules) {
-  game.result = outcome(game, rules);
   game.opening = rules.san.slice(0, 6).join(" ");
   const current = read();
   // A stale tab that plays a different continuation gets its own entry.

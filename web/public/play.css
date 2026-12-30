@@ -136,10 +136,33 @@ footer button,
   width: 44px;
 }
 footer {
+  flex-wrap: wrap;
   margin-top: 14px;
   border-top: 1px solid var(--line);
   padding: 6px 0;
   font-size: 13px;
+}
+#privacy:not([hidden]) {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding: 14px 4px 0;
+  font-size: 14px;
+}
+#privacy > div:first-child {
+  flex: 3 1 370px;
+}
+#privacy p {
+  margin-top: 4px;
+}
+#privacy .row {
+  flex: 1 1 200px;
+}
+#privacy button {
+  flex: 1;
 }
 :focus-visible {
   outline: 3px solid #ca6900;

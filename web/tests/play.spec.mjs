@@ -223,10 +223,13 @@ test("ranks stay equal when two squares have intrinsic content", async ({
 });
 
 async function privateGame(browser, { timed = false, phone = false } = {}) {
-  const a = await browser.newPage(
-      phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {},
-    ),
-    b = await browser.newPage();
+  const a = await browser.newPage({
+      userAgent: "CINES-Test",
+      ...(phone
+        ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 }
+        : {}),
+    }),
+    b = await browser.newPage({ userAgent: "CINES-Test" });
   await b.addInitScript(() => {
     const WebSocketImpl = window.WebSocket;
     window.WebSocket = class extends WebSocketImpl {

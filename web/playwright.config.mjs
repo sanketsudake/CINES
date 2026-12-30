@@ -22,6 +22,7 @@ export default defineConfig({
   timeout: live ? 45000 : 20000,
   use: {
     baseURL: live ? "https://playcines.ssudake.com" : "http://127.0.0.1:8787",
+    ...(live ? { userAgent: "CINES-Test" } : {}),
     browserName: touch ? "webkit" : "chromium",
     isMobile: touch,
     hasTouch: touch,

@@ -182,8 +182,13 @@ export class Admission {
 
   // Reserve small blocks with the state, so hibernation cannot reset the
   // meter or require a counter write per move. Unused credit expires at UTC midnight.
-  save(r: Room, now: number, { receipt = false, fresh = false }: SaveOptions) {
-    const units = (fresh ? 3 : 2) + Number(receipt);
+  save(
+    r: Room,
+    now: number,
+    { receipt = false, fresh = false }: SaveOptions,
+    metricWrites = 0,
+  ) {
+    const units = (fresh ? 3 : 2) + Number(receipt) + metricWrites;
     const credit = r.credit?.day === day(now) ? r.credit.left : 0;
     const reserve = credit >= units ? 0 : r.state.phase === "live" ? 24 : units;
     this.charge(reserve, now);

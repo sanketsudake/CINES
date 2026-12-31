@@ -32,6 +32,7 @@ import {
   type SaveOptions,
 } from "./admission";
 import { verifyCreation } from "./verify";
+import { RoomMetrics, type Signal } from "./metrics";
 
 interface Env {
   TURNSTILE_SITE_KEY?: string;
@@ -48,6 +49,7 @@ interface Ticket {
   at: number;
 }
 interface Peer {
+  test?: boolean;
   resumeOnly?: boolean;
   verifying?: boolean;
   source?: string;
@@ -119,6 +121,7 @@ export default {
 export class Club extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private admissions = new Admission(this.sql);
+  private metrics = new RoomMetrics(this.sql);
   private engine = new Rules(wasm);
   private checked = new Set<string>();
   constructor(ctx: DurableObjectState, env: Env) {
@@ -203,9 +206,11 @@ export class Club extends DurableObject<Env> {
     }
     return r;
   }
-  private save(r: Room, options: SaveOptions = {}) {
-    if (limitReached(r)) interrupt(r, Date.now());
-    this.admissions.save(r, Date.now(), options);
+  private save(r: Room, options: SaveOptions = {}, signal?: Signal) {
+    const now = Date.now();
+    if (limitReached(r)) interrupt(r, now);
+    const writes = this.metrics.record(r, now, signal);
+    this.admissions.save(r, now, options, writes);
     this.sql.exec(
       `INSERT INTO rooms VALUES(?,?,?) ON CONFLICT(room)
        DO UPDATE SET due=excluded.due, data=excluded.data`,
@@ -295,7 +300,8 @@ export class Club extends DurableObject<Env> {
               .rowsWritten +
             this.sql.exec("DELETE FROM matches WHERE room=?", key).rowsWritten +
             this.sql.exec("DELETE FROM rooms WHERE room=?", key).rowsWritten;
-          this.admissions.charge(deleted, now);
+          const writes = r ? this.metrics.record(r, now, "expired") : 0;
+          this.admissions.charge(deleted + writes, now);
         });
         for (const ws of this.peers(key)) ws.close(1000, "Room expired");
       }
@@ -320,6 +326,9 @@ export class Club extends DurableObject<Env> {
     const presence = resumeOnly || protocol === presenceProtocol;
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
+      test: /CINES-Test|HeadlessChrome|Playwright/i.test(
+        req.headers.get("User-Agent") ?? "",
+      ),
       source: this.admissions.source(
         req.headers.get("CF-Connecting-IP") ?? "local",
         Date.now(),
@@ -379,6 +388,7 @@ export class Club extends DurableObject<Env> {
     let seat: Seat;
     if (create) {
       seat = "creator";
+      if (!peer(ws).test) r.metrics = { match: r.matches };
       r.invite = scoped(r, "invite", hash("seat", c.invite));
     } else if (
       c.type === "claim" &&
@@ -408,7 +418,11 @@ export class Club extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       if (create) this.admissions.start(s.room, now, peer(ws).source, c.invite);
       if (c.type === "claim") this.admissions.paired(s.room, now);
-      this.save(r, { fresh: create });
+      this.save(
+        r,
+        { fresh: create },
+        create ? "created" : c.type === "claim" ? "joined" : "resumed",
+      );
     });
     this.bind(ws, r, seat, c.id);
     this.publish(r);
@@ -690,6 +704,7 @@ export class Club extends DurableObject<Env> {
     if (remaining.some((w) => peer(w).seat === p.seat)) return;
     const r = this.read(p.room, p.seat);
     if (!r) return;
+    const attached = r.attached?.includes(p.seat);
     r.attached = r.attached?.filter((seat) => seat !== p.seat);
     if (
       r.state.phase === "waiting" &&
@@ -700,12 +715,18 @@ export class Club extends DurableObject<Env> {
     if (r.state.ready.includes(p.seat)) {
       r.state.ready = [];
       r.state.serial++;
-      this.save(r);
+      this.ctx.storage.transactionSync(() => this.save(r));
       this.publish(r, remaining);
     } else {
       if (p.presence && code === leaveCode && r.state.phase === "live")
         r.left = p.seat;
-      this.save(r);
+      this.ctx.storage.transactionSync(() =>
+        this.save(
+          r,
+          {},
+          !attached ? undefined : code === leaveCode ? "left" : "disconnected",
+        ),
+      );
     }
     this.presence(r, remaining);
   }

@@ -13,6 +13,14 @@ import {
   sheet,
 } from "./dialog";
 import { timePicker, formatTime, LocalTimer, type Control } from "./clock";
+import {
+  initAnalytics,
+  boardLoaded,
+  track,
+  localProgress,
+  opponentFields,
+} from "./analytics";
+import { limits } from "./measurement";
 import { openings, puzzles } from "./practice";
 import { analyse } from "./analysis";
 import { preferences } from "./preferences";
@@ -37,6 +45,7 @@ import {
 import { editor, grid, positionEditor } from "./study";
 import {
   newGame,
+  outcome,
   restore,
   save,
   whiteTurn,
@@ -66,6 +75,7 @@ let current = "";
 let unsaved = false;
 let engineNotice = "";
 function fallback() {
+  track("engine_fallback");
   if (game.opponent) game.opponent.stockfish = false;
   engineNotice = "Stockfish unavailable. Using the built-in engine.";
 }
@@ -179,11 +189,15 @@ function suggest() {
 }
 
 function store() {
+  const playing = game.result === "*";
+  game.result = outcome(game, rules);
+  if (playing && game.result !== "*") localProgress(game);
   try {
     save(game, rules);
     unsaved = false;
     alertUser("");
   } catch {
+    if (!unsaved) track("storage_error");
     unsaved = true;
     alertUser("Storage unavailable. Save a PGN before closing.");
   }
@@ -615,6 +629,8 @@ function localMove(uci: string) {
     timer.stop();
   }
   game.moves.push(uci);
+  if (!game.opponent || game.opponent.humanWhite !== whiteTurn(game))
+    localProgress(game, true);
   feedback();
   store();
   render();
@@ -854,7 +870,9 @@ function render() {
             ...opponent,
             stockfish: preferStockfish(),
           };
-          switchGame({ ...newGame(next, game.clock), fen: game.fen });
+          switchGame({ ...newGame(next, game.clock), fen: game.fen }, () =>
+            track("rematch", opponentFields(next)),
+          );
         },
         "primary",
       );
@@ -1003,22 +1021,38 @@ function render() {
     net ? undefined : game.fen,
   );
   scheduleClocks();
-  if (thinking && opponent)
+  if (thinking && opponent) {
+    const began = performance.now();
     search.request(
       local,
       opponent.level,
-      localMove,
-      render,
+      (move) => {
+        const first = local.length < 2;
+        const elapsed = Math.round(performance.now() - began);
+        const played = localMove(move);
+        if (first && played)
+          track("engine_reply", {
+            ...opponentFields(opponent),
+            reply_ms: Math.min(elapsed, limits.reply_ms),
+          });
+        return played;
+      },
+      () => {
+        track("engine_error");
+        render();
+      },
       game.fen,
       opponent.stockfish,
       fallback,
     );
+  }
 }
 async function main() {
   // The recovery link bypasses pre-versioned caches. Keep reloads on the offline start URL.
   if (location.search === "?update" && !location.hash)
     history.replaceState(history.state, "", "/");
   let incoming = takeInvitation();
+  initAnalytics();
   window.addEventListener("hashchange", () => {
     const card = takeInvitation();
     if (board) openInvitation(card);
@@ -1156,8 +1190,10 @@ async function main() {
     button(id).disabled = false;
   openInvitation(incoming);
   incoming = undefined;
+  boardLoaded(true);
 }
 main().catch(() => {
+  boardLoaded(false);
   status.textContent = "Board unavailable";
   element("details").textContent =
     "Reconnect and reload the page to install the chess rules.";

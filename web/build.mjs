@@ -10,6 +10,10 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 
+const stream = process.env.CINES_GA_STREAM ?? "";
+if (stream && !/^G-[A-Z0-9]{6,15}$/.test(stream))
+  throw Error("Invalid public Google Analytics stream ID");
+
 rmSync("dist", { recursive: true, force: true });
 await import("./compile.mjs");
 cpSync("public", "dist", { recursive: true });
@@ -64,7 +68,21 @@ await build({
   minify: true,
   target: "es2022",
   format: "esm",
-  define: { RANKED: JSON.stringify(process.env.CINES_RANKED === "on") },
+  define: {
+    RANKED: JSON.stringify(process.env.CINES_RANKED === "on"),
+    GA_STREAM: JSON.stringify(stream),
+  },
+});
+rmSync("dist-metrics", { recursive: true, force: true });
+cpSync("insights", "dist-metrics", { recursive: true });
+await build({
+  entryPoints: ["ui/insights.ts"],
+  outdir: "dist-metrics",
+  bundle: true,
+  minify: true,
+  target: "es2022",
+  format: "esm",
+  define: { GA_STREAM: JSON.stringify(stream) },
 });
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
   .filter(
@@ -77,10 +95,21 @@ const hash = createHash("sha256");
 for (const name of files) hash.update(name).update(readFileSync("dist" + name));
 const worker = readFileSync("offline.js", "utf8");
 const html = readFileSync("dist/index.html", "utf8");
-const revision = hash.update(worker).update(html).digest("hex").slice(0, 16);
+const frame = readFileSync("dist-metrics/index.html", "utf8");
+hash.update(readFileSync("dist-metrics/insights.js"));
+const revision = hash
+  .update(worker)
+  .update(html)
+  .update(frame)
+  .digest("hex")
+  .slice(0, 16);
 const versioned = (path) =>
   /\.(js|css|wasm|tsv)$/.test(path) ? path + "?v=" + revision : path;
 writeFileSync("dist/index.html", html.replace(/\/play\.(js|css)/g, versioned));
+writeFileSync(
+  "dist-metrics/index.html",
+  frame.replace("/insights.js", versioned),
+);
 writeFileSync(
   "dist/sw.js",
   'const version="cines-' +

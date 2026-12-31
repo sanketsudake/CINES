@@ -17,6 +17,7 @@ export interface Room {
   since: number;
   matches: number;
   firstSerial?: number;
+  metrics?: { match: number; start?: number; ended?: boolean };
   credit?: { day: number; left: number };
   abandoned?: number;
   scoped?: boolean;

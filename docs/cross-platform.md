@@ -270,6 +270,8 @@ The simulator app does not install on an iPhone.
 ## Service operation
 
 The test deployment uses a Worker, static assets and one SQLite Durable Object.
+The hosted board offers [optional Google Analytics](analytics.md) on a separate static origin.
+The desktop and native apps do not load the Google tag.
 See [Cloudflare pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) for free limits and [route precedence](https://developers.cloudflare.com/workers/configuration/routing/routes/) for domain setup.
 The exact route `playcines.ssudake.com/*` takes precedence over the existing wildcard website route.
 Keep the custom domain and the exact route together.

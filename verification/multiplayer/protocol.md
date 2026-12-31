@@ -22,7 +22,8 @@ The service sees connection addresses and game data.
 An operator can read the game.
 
 Offline games keep their present behavior.
-Opening CINES or playing locally starts no listener, discovery traffic, account lookup, telemetry or online connection.
+Opening the desktop app or playing locally on desktop starts no listener, discovery traffic, account lookup, telemetry or online connection.
+The hosted web board has a separate [opt-in analytics policy](../../docs/analytics.md).
 Leaving LAN hosting closes its sockets and stops announcements.
 Warn that stopping the authority during play ends the game without a winner.
 

@@ -12,6 +12,17 @@ compile_commands.json
 # Tooling caches
 .cache/
 
+# Local environment and Worker credentials, including nested projects
+.env*
+.dev.vars*
+.wrangler/
+*.pem
+*.p12
+*.pfx
+*.key
+*.jks
+*.keystore
+
 # Editors
 .vscode/
 .idea/

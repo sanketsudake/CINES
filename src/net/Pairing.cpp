@@ -11,6 +11,9 @@
 
 namespace cines::net {
 using namespace Qt::StringLiterals;
+
+const QString Invitation::publicHost = QStringLiteral(CINES_PUBLIC_HOST);
+
 namespace {
 using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using Cert = std::unique_ptr<X509, decltype(&X509_free)>;
@@ -176,7 +179,7 @@ bool Endpoint::acceptsDnsName(QStringView name) const
     // matching for every other host. Qt must still verify the entire chain.
     return name.compare(host, Qt::CaseInsensitive) == 0
         || (host == Invitation::publicHost && port == 443
-            && name.compare(u"*.ssudake.com", Qt::CaseInsensitive) == 0);
+            && name.compare(QStringLiteral(CINES_ZONE_SAN), Qt::CaseInsensitive) == 0);
 }
 
 bool Endpoint::verified(const QSslConfiguration& tls) const

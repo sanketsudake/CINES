@@ -19,7 +19,7 @@ struct Endpoint {
 };
 
 struct Invitation {
-    static inline const QString publicHost = QStringLiteral("playcines.ssudake.com");
+    static const QString publicHost;
     Endpoint endpoint;
     QString room;
     QString invite;

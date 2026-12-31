@@ -13,19 +13,19 @@ using namespace Qt::StringLiterals;
 namespace {
 TEST(Hosted, LinksOnlyJoinThePublicService)
 {
-    Invitation token{{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}}, randomHex(16), randomHex(32)};
+    Invitation token{{Invitation::publicHost, 443, QSslCertificate(), {}}, randomHex(16), randomHex(32)};
     const auto link = token.link();
-    EXPECT_EQ(link, u"https://playcines.ssudake.com/#join="_s + token.room + u'.' + token.invite);
+    EXPECT_EQ(link, u"https://"_s + Invitation::publicHost + u"/#join="_s + token.room + u'.' + token.invite);
     const auto parsed = Invitation::parse(link);
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->card(), token.card());
     EXPECT_FALSE(Invitation::parse(link + u'.'));
     EXPECT_FALSE(Invitation::parse(link.chopped(1)));
-    EXPECT_FALSE(Invitation::parse(QString(link).replace(u"com/"_s, u"com.example.org/"_s)));
+    EXPECT_FALSE(Invitation::parse(QString(link).replace(u"/#join="_s, u".example.org/#join="_s)));
     EXPECT_FALSE(Invitation::parse(QString(link).replace(u"#join="_s, u"?join="_s)));
     token.endpoint.port = 8443;
     EXPECT_TRUE(token.link().isEmpty());
-    token.endpoint.host = u"other.ssudake.com"_s;
+    token.endpoint.host = u"other."_s + Invitation::publicHost;
     token.endpoint.port = 443;
     EXPECT_TRUE(token.link().isEmpty());
     ASSERT_TRUE(Invitation::parse(token.card()));
@@ -33,24 +33,27 @@ TEST(Hosted, LinksOnlyJoinThePublicService)
 
 TEST(Hosted, ZoneCertificateOnlyForTheTestHost)
 {
-    Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
-    EXPECT_TRUE(endpoint.acceptsDnsName(u"*.ssudake.com"));
-    EXPECT_TRUE(endpoint.acceptsDnsName(u"PLAYCINES.SSUDAKE.COM"));
-    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.com"));
-    EXPECT_FALSE(endpoint.acceptsDnsName(u"ssudake.com"));
-    EXPECT_FALSE(endpoint.acceptsDnsName(u"play*.ssudake.com"));
+    Endpoint endpoint{Invitation::publicHost, 443, QSslCertificate(), {}};
+    ASSERT_TRUE(endpoint.valid());
+    const auto zone = endpoint.host.section(u'.', 1);
+    const auto wildcard = u"*."_s + zone;
+    EXPECT_TRUE(endpoint.acceptsDnsName(wildcard));
+    EXPECT_TRUE(endpoint.acceptsDnsName(endpoint.host.toUpper()));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"*."_s + zone.section(u'.', 1)));
+    EXPECT_FALSE(endpoint.acceptsDnsName(zone));
+    EXPECT_FALSE(endpoint.acceptsDnsName(u"play"_s + wildcard));
     endpoint.port = 8443;
-    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.ssudake.com"));
-    endpoint.host = u"other.ssudake.com"_s;
+    EXPECT_FALSE(endpoint.acceptsDnsName(wildcard));
+    endpoint.host = u"other-"_s + endpoint.host;
     endpoint.port = 443;
-    EXPECT_FALSE(endpoint.acceptsDnsName(u"*.ssudake.com"));
-    EXPECT_TRUE(endpoint.acceptsDnsName(u"other.ssudake.com"));
+    EXPECT_FALSE(endpoint.acceptsDnsName(wildcard));
+    EXPECT_TRUE(endpoint.acceptsDnsName(endpoint.host));
 }
 
 // Explicitly opt in. Default test runs must never contact an internet service.
 TEST(Hosted, DISABLED_CloudflarePrivateGame)
 {
-    const Endpoint endpoint{u"playcines.ssudake.com"_s, 443, QSslCertificate(), {}};
+    const Endpoint endpoint{Invitation::publicHost, 443, QSslCertificate(), {}};
     Client host, guest;
     QString notice;
     for (auto* client : {&host, &guest})

@@ -1,0 +1,7 @@
+{
+  "zone": "ssudake.com",
+  "playLabel": "playcines",
+  "metricsLabel": "cinesmetrics",
+  "playWorker": "cines-play",
+  "metricsWorker": "cines-metrics"
+}

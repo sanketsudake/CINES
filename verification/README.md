@@ -14,7 +14,7 @@ This directory contains a TLA+ model, nine Qt event traces, a recorder and appli
 
 Use Java 21, Python 3.10 or newer and the [official TLC 1.8.0 jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0).
 Run commands from the repository root.
-The [checksum](tla2tools.sha256) pins the build from [TLA+ revision 209da27](https://github.com/tlaplus/tlaplus/commit/209da27a13060a651238403573b68ee32f2cd952).
+The [checksum](tla2tools.sha256) pins the build from [TLA+ revision 7695719](https://github.com/tlaplus/tlaplus/commit/76957193632dfd942458f266b907ed32d591e4fd).
 The upstream project can replace the jar under the same release tag.
 If the checksum fails, stop before running Java.
 Before updating the pin, compare the download with the SHA-256 digest on the release asset.

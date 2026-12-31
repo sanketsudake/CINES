@@ -72,9 +72,10 @@ function disable() {
   ready = false;
   queued = [];
 }
-declare const GA_STREAM: string;
+declare const ANALYTICS_ENABLED: boolean;
 export function initAnalytics() {
-  if (native || location.origin !== site || !GA_STREAM || blocked()) return;
+  if (native || location.origin !== site || !ANALYTICS_ENABLED || blocked())
+    return;
   const panel = element("privacy");
   const edit = button("analyticsSettings");
   edit.hidden = false;

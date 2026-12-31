@@ -1,4 +1,4 @@
--- In Cloudflare Data Studio, open the cines-play Club object named club-v1.
+-- In Cloudflare Data Studio, open the play Worker's Club object named club-v1.
 -- Return the last seven complete UTC days. Skip the current partial day.
 SELECT date('now','-7 days') AS first_day,
        date('now','-1 day') AS last_day,

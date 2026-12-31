@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { buildSync } from "esbuild";
+import { browserDefines } from "../hosting.mjs";
 
 const press = (target) =>
   process.env.CINES_TOUCH === "1" ? target.tap() : target.click();
@@ -16,13 +17,17 @@ function fixture(entry) {
     bundle: true,
     format: "esm",
     define: {
+      ...browserDefines({
+        zone: "cines.test",
+        play: { origin: site },
+        metrics: { origin: metrics },
+      }),
+      ANALYTICS_ENABLED: "true",
       RANKED: "false",
       GA_STREAM: JSON.stringify("G-TEST000000"),
       "navigator.webdriver": "false",
     },
-  })
-    .outputFiles[0].text.replaceAll("https://playcines.ssudake.com", site)
-    .replaceAll("https://cinesmetrics.ssudake.com", metrics);
+  }).outputFiles[0].text;
 }
 
 async function isolated(page) {

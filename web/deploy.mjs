@@ -1,28 +1,43 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { hosting, deploymentStream } from "./hosting.mjs";
 
-const domain = "playcines.ssudake.com";
-// Public web stream ID. Local builds and native packages have no destination.
-process.env.CINES_GA_STREAM ??= "G-3F22H9WC2G";
-const run = (tool, args) =>
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 1 || args[0] !== "--dry-run"))
+  throw Error("Only --dry-run is supported");
+const dryRun = args.length === 1;
+const stream = deploymentStream(hosting.play.host);
+
+function run(tool, args, extra = {}) {
   execFileSync(tool, args, {
     stdio: "inherit",
-    env: { ...process.env, CINES_RANKED: "off" },
+    env: { ...process.env, CINES_RANKED: "off", ...extra },
   });
-run("npm", ["run", "build"]);
+}
+function publish({ host, worker }, config, vars = []) {
+  run("wrangler", [
+    "deploy",
+    "--config",
+    config,
+    "--name",
+    worker,
+    "--domain",
+    host,
+    "--route",
+    host + "/*",
+    ...vars,
+    ...(dryRun ? ["--dry-run"] : []),
+  ]);
+}
+
+run("npm", ["run", "build", "--", "--hosted"], { CINES_GA_STREAM: stream });
 run("npm", ["test"]);
 if (readFileSync("dist/play.js", "utf8").includes("Rated game"))
   throw Error("Ranked controls in test build");
-if (process.env.CINES_GA_STREAM)
-  run("wrangler", ["deploy", "--config", "metrics.jsonc"]);
-run("wrangler", [
-  "deploy",
-  "--domain",
-  domain,
-  "--route",
-  domain + "/*",
+if (stream || dryRun) publish(hosting.metrics, "metrics.jsonc");
+publish(hosting.play, "wrangler.jsonc", [
   "--var",
-  "SITE:https://" + domain,
+  "SITE:" + hosting.play.origin,
   "--var",
   "RANKED:off",
 ]);

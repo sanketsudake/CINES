@@ -47,11 +47,13 @@ export function analyticsClient() {
     return result;
   }
   return {
-    async zone() {
-      const { result } = await request("zones?name=ssudake.com");
+    async zone(name) {
+      const { result } = await request(
+        "zones?name=" + encodeURIComponent(name),
+      );
       if (
         result.length !== 1 ||
-        result[0].name !== "ssudake.com" ||
+        result[0].name !== name ||
         !/^[a-f0-9]{32}$/.test(result[0].id)
       )
         throw Error();

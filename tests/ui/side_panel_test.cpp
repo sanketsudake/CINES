@@ -6,6 +6,10 @@
 #include "MoveListModel.hpp"
 #include "PieceRenderer.hpp"
 
+#ifdef CINES_MULTIPLAYER
+#include "Pairing.hpp"
+#endif
+
 #include "chess/MoveGenerator.hpp"
 #include "chess/San.hpp"
 
@@ -120,7 +124,7 @@ TEST(PlayingControls, OpeningPrivatePlayClearsAndSuspendsOfflineHints)
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         ASSERT_NE(dialog, nullptr);
         for (auto* address : dialog->findChildren<QLineEdit*>())
-            if (address->isVisible() && address->text() == QStringLiteral("playcines.ssudake.com"))
+            if (address->isVisible() && address->text() == net::Invitation::publicHost)
                 opened = true;
         bool disclosed = false;
         for (auto* label : dialog->findChildren<QLabel*>())

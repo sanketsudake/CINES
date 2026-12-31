@@ -9,10 +9,16 @@ import {
   rmSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
+import {
+  hosting,
+  browserDefines,
+  renderHeaders,
+  publicStream,
+} from "./hosting.mjs";
 
-const stream = process.env.CINES_GA_STREAM ?? "";
-if (stream && !/^G-[A-Z0-9]{6,15}$/.test(stream))
-  throw Error("Invalid public Google Analytics stream ID");
+const stream = process.argv.includes("--hosted")
+  ? publicStream(process.env.CINES_GA_STREAM)
+  : "";
 
 rmSync("dist", { recursive: true, force: true });
 await import("./compile.mjs");
@@ -69,8 +75,9 @@ await build({
   target: "es2022",
   format: "esm",
   define: {
+    ...browserDefines(hosting),
     RANKED: JSON.stringify(process.env.CINES_RANKED === "on"),
-    GA_STREAM: JSON.stringify(stream),
+    ANALYTICS_ENABLED: JSON.stringify(!!stream),
   },
 });
 rmSync("dist-metrics", { recursive: true, force: true });
@@ -82,8 +89,10 @@ await build({
   minify: true,
   target: "es2022",
   format: "esm",
-  define: { GA_STREAM: JSON.stringify(stream) },
+  define: { ...browserDefines(hosting), GA_STREAM: JSON.stringify(stream) },
 });
+for (const path of ["dist/_headers", "dist-metrics/_headers"])
+  writeFileSync(path, renderHeaders(readFileSync(path, "utf8"), hosting));
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
   .filter(
     (entry) =>

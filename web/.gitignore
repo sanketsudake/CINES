@@ -5,7 +5,3 @@ android/
 ios/
 test-results/
 playwright-report/
-*.pem
-.env*
-.wrangler/
-.dev.vars*

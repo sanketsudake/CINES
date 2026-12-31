@@ -1,5 +1,5 @@
-export const site = "https://playcines.ssudake.com";
-export const metrics = "https://cinesmetrics.ssudake.com";
+export const site = CINES_SITE;
+export const metrics = CINES_METRICS;
 export function blocked() {
   return (
     navigator.webdriver ||
@@ -48,7 +48,7 @@ export type EventData = { name: EventName; fields: Fields };
 
 const sources = [
   "github.com",
-  "ssudake.com",
+  CINES_ZONE,
   "google.com",
   "bing.com",
   "reddit.com",

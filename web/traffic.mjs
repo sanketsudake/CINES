@@ -1,6 +1,7 @@
 import { analyticsClient } from "./cloudflare.mjs";
+import { hosting } from "./hosting.mjs";
 
-const host = "playcines.ssudake.com";
+const host = hosting.play.host;
 const day = 86400000;
 function iso(ms) {
   return new Date(ms).toISOString().slice(0, 19) + "Z";
@@ -10,7 +11,7 @@ function iso(ms) {
 // query strings, referrers, IP addresses, user agents or client identifiers.
 async function report() {
   const client = analyticsClient();
-  const zone = await client.zone();
+  const zone = await client.zone(hosting.zone);
   const end = Date.now() - 300000;
   const rows = [];
   for (let i = 6; i >= 0; i--) {

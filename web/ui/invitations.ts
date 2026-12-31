@@ -1,9 +1,7 @@
 import { hex } from "../shared/protocol";
 
 export const site =
-  location.origin === "http://127.0.0.1:8787"
-    ? location.origin
-    : "https://playcines.ssudake.com";
+  location.origin === "http://127.0.0.1:8787" ? location.origin : CINES_SITE;
 const host = new URL(site);
 const prefix = "CINES1|" + host.hostname + "|" + (host.port || 443) + "|";
 const join = site + "/#join=";

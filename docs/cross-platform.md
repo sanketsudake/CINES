@@ -277,6 +277,23 @@ The exact route `playcines.ssudake.com/*` takes precedence over the existing wil
 Keep the custom domain and the exact route together.
 Do not change the wildcard or the root domain.
 
+### Configure another host
+
+[hosting.json](../hosting.json) contains the public defaults for Qt, the web and mobile apps, Worker deployments and the traffic report.
+To use a different service, copy this file outside the checkout and set `CINES_HOSTING_CONFIG` to the absolute path of the copy.
+Set `zone` to your DNS zone.
+Use two different lowercase subdomain labels for `playLabel` and `metricsLabel` and two distinct Worker names for `playWorker` and `metricsWorker`.
+Keep credentials and measurement IDs out of this file.
+Configure [optional analytics](analytics.md#configure-a-deployment) separately.
+
+Use the same configuration to build all clients so they accept the same invitation links.
+Qt reads the environment variable on first configuration.
+For an existing CMake build, pass `-DCINES_HOSTING_CONFIG=/absolute/path/to/hosting.json` when you configure it again.
+Before publishing, check the new host's certificate, [firewall and Turnstile settings](cloudflare-free.md).
+Run `npm run deploy:test -- --dry-run` in `web/` to test both packages without changing any routes.
+
+### Run the service
+
 - The native path is `/cines/v1` without an Origin header.
   The web path is `/cines/web/v1`.
   It checks the configured site and both native web view origins.

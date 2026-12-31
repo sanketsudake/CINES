@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
+import { hosting } from "./hosting.mjs";
 const touch = process.env.CINES_TOUCH === "1";
 const live = process.env.CINES_LIVE === "1";
 // Wrangler keeps admission counters in SQLite across server restarts.
@@ -21,7 +22,7 @@ export default defineConfig({
   workers: 1,
   timeout: live ? 45000 : 20000,
   use: {
-    baseURL: live ? "https://playcines.ssudake.com" : "http://127.0.0.1:8787",
+    baseURL: live ? hosting.play.origin : "http://127.0.0.1:8787",
     ...(live ? { userAgent: "CINES-Test" } : {}),
     browserName: touch ? "webkit" : "chromium",
     isMobile: touch,

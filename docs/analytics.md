@@ -86,10 +86,21 @@ Advertising consent is denied.
 Automatic interaction measurement is off.
 No invitation, query, fragment, PGN, board position or player key belongs in analytics.
 
-`npm run deploy:test` builds and tests both sites, publishes the isolated static page, then deploys the board with ranked play off.
-Only the hosted deployment supplies the public Google measurement ID.
-Set `CINES_GA_STREAM` to an empty string for deployment without the Google tag.
-The static page alone cannot activate it.
+### Configure a deployment
+
+A fresh checkout has no Google measurement ID.
+To enable the consent prompt, set `CINES_GA_STREAM` in the deployment environment to the public GA4 measurement ID for the play host.
+For repeat deployments from one machine, put `CINES_GA_HOST` and `CINES_GA_STREAM` in the ignored file `web/.env.deploy.local`, one assignment per line.
+Use the exact play hostname without a scheme or path.
+The deployment script ignores the file for other hosts.
+An explicit environment value takes precedence.
+Use `CINES_GA_STREAM="" npm run deploy:test` to deploy without the Google tag.
+
+From `web/`, run `npm run deploy:test -- --dry-run` to build, test and check both Worker packages without publishing.
+With a measurement ID, `npm run deploy:test` publishes the isolated static page before the board.
+The ID is public in the analytics page script.
+The page needs permission from the board to start the tag.
+Keep credentials and API secrets out of the build.
 Local builds, automation and native packages do not load Google Analytics.
 The room service still counts aggregate private play from supported clients.
 Test hosts and rooms already active at rollout are excluded.
